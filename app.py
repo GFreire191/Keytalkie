@@ -1,4 +1,4 @@
-"""MicAI-Orchestrator: hold a shortcut, speak, and the words appear where your cursor is."""
+"""Keytalkie: hold a shortcut, speak, and the words appear where your cursor is."""
 import ctypes
 import json
 import logging
@@ -17,6 +17,11 @@ from tkinter import font as tkfont
 os.environ["OPENBLAS_NUM_THREADS"] = "1"  # else numpy reserves hundreds of MB, unused
 sys.coinit_flags = 0  # comtypes reads this: let any thread use Windows automation
 
+import home
+
+if __name__ == "__main__" and "--check" not in sys.argv:
+    home.adopt()  # before anything looks for the folder
+
 import audio
 import cleanup
 import early
@@ -28,9 +33,9 @@ import win
 from settings import SettingsWindow
 
 HERE = Path(__file__).resolve().parent
-HOME = Path.home() / ".micai-orchestrator"
+HOME = home.folder()
 SETTINGS = HOME / "settings.json"
-APP = "MicAI-Orchestrator"
+APP = "Keytalkie"
 DEFAULTS = {
     "dictate": [0xA2, 0x5B],   # Left Ctrl + Left Win
     "claude": [0xA4, 0x5B],    # Left Alt + Left Win
@@ -46,7 +51,7 @@ DEFAULTS = {
     "idle_minutes": 5,
     "corrections": {"cloud code": "Claude Code"},
 }
-log = logging.getLogger("micai-orchestrator")  # never logs what you say
+log = logging.getLogger("keytalkie")  # never logs what you say
 
 
 def load_settings():
@@ -487,7 +492,7 @@ class App:
         d.rounded_rectangle((25, 12, 39, 37), 7, fill="white")
         d.arc((18, 20, 46, 46), 0, 180, fill="white", width=4)
         d.line((32, 46, 32, 53), fill="white", width=4)
-        self.tray = pystray.Icon("micai-orchestrator", image, APP, pystray.Menu(
+        self.tray = pystray.Icon("keytalkie", image, APP, pystray.Menu(
             pystray.MenuItem("Settings", lambda: self.on_ui(self.open_settings), default=True),
             pystray.MenuItem("Copy last dictation", lambda: self.on_ui(self.copy_last)),
             pystray.MenuItem("Quit", lambda: self.on_ui(self.quit))))
@@ -566,13 +571,13 @@ def main():
     logging.basicConfig(level=logging.INFO, handlers=[handler], format="%(asctime)s %(levelname)s %(message)s")
     k32 = win.kernel32
     k32.CreateEventW.restype = ctypes.c_void_p
-    event = ctypes.c_void_p(k32.CreateEventW(None, False, False, "MicAIOrchestratorShowSettings"))
+    event = ctypes.c_void_p(k32.CreateEventW(None, False, False, "KeytalkieShowSettings"))
     if ctypes.get_last_error() == 183:  # already running: ask that one to open Settings
         k32.SetEvent(event)
         return
-    k32.CreateMutexW(None, False, "MicAIOrchestratorRunning")  # lets the installer see it's open
+    k32.CreateMutexW(None, False, "KeytalkieRunning")  # lets the installer see it's open
     try:
-        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("GFreire191.MicAI-Orchestrator")
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("GFreire191.Keytalkie")
         ctypes.windll.shcore.SetProcessDpiAwareness(2)
     except (AttributeError, OSError):
         pass

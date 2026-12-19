@@ -14,7 +14,7 @@ PAUSE = 0.15      # seconds of quiet that count as a pause
 # pause if there is one, or at any pause before it outgrows Whisper's window.
 SETTLE_AFTER, CLEAR_PAUSE = 12, 0.45
 SETTLE_ANYWAY = 22
-log = logging.getLogger("micai-orchestrator")
+log = logging.getLogger("keytalkie")
 
 
 class HeadStart:

@@ -17,11 +17,11 @@ import win
 
 HERE = Path(__file__).resolve().parent
 RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
-APP = "MicAI-Orchestrator"
+APP = "Keytalkie"
 BOLD = ("Segoe UI Semibold", 9)
 GREY = "#666"
 FIXED = (("dictate", "Type where my cursor is"), ("claude", "Type into the Claude session showing"))
-log = logging.getLogger("micai-orchestrator")
+log = logging.getLogger("keytalkie")
 
 
 def short(text, limit):

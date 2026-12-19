@@ -1,4 +1,4 @@
-"""Puts everything the app needs into dist/MicAI-Orchestrator: Python itself, the packages and the app.
+"""Puts everything the app needs into dist/Keytalkie: Python itself, the packages and the app.
 
 Run it with a python.org Python 3.12 (as GitHub's build machines have). That copy of Python
 is included unchanged, with its digital signature, beside the app's own readable code.
@@ -11,9 +11,9 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-OUT = ROOT / "dist" / "MicAI-Orchestrator"
+OUT = ROOT / "dist" / "Keytalkie"
 PYTHON = Path(sys.base_prefix)
-APP = ["app.py", "audio.py", "cleanup.py", "early.py", "keys.py", "languages.py", "model.py",
+APP = ["app.py", "audio.py", "cleanup.py", "early.py", "home.py", "keys.py", "languages.py", "model.py",
        "sessions.py", "settings.py", "welcome.py", "win.py", "worker.py", "icon.ico", "LICENSE"]
 SKIP_LIB = {"site-packages", "test", "idlelib", "ensurepip", "lib2to3", "turtledemo", "pydoc_data", "venv", "__pycache__"}
 SKIP_PACKAGES = ["sympy", "mpmath", "isympy.py", "bin"]  # only used by onnxruntime's developer tools

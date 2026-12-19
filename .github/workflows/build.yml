@@ -35,9 +35,9 @@ jobs:
           if ($LASTEXITCODE) { exit 1 }
       - name: Install it like a person would, check it, and remove it
         run: |
-          $p = Start-Process dist\MicAI-Orchestrator-Setup.exe '/VERYSILENT /SUPPRESSMSGBOXES /LOG=setup.log' -Wait -PassThru
+          $p = Start-Process dist\Keytalkie-Setup.exe '/VERYSILENT /SUPPRESSMSGBOXES /LOG=setup.log' -Wait -PassThru
           if ($p.ExitCode) { Get-Content setup.log; exit 1 }
-          $app = "$env:LOCALAPPDATA\Programs\MicAI-Orchestrator"
+          $app = "$env:LOCALAPPDATA\Programs\Keytalkie"
           & "$app\runtime\python.exe" "$app\app\worker.py" --check
           if ($LASTEXITCODE) { exit 1 }
           $p = Start-Process "$app\runtime\pythonw.exe" "`"$app\app\app.py`" --check `"$pwd\check.txt`"" -Wait -PassThru
@@ -46,13 +46,39 @@ jobs:
           Start-Process "$app\unins000.exe" '/VERYSILENT /SUPPRESSMSGBOXES' -Wait
           Start-Sleep 5
           if (Test-Path "$app\app") { throw 'Uninstalling left the app behind.' }
+      - name: Upgrade from version 1.0.0, which had another name
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download v1.0.0 --repo $env:GITHUB_REPOSITORY --pattern MicAI-Orchestrator-Setup.exe
+          Start-Process .\MicAI-Orchestrator-Setup.exe '/VERYSILENT /SUPPRESSMSGBOXES /TASKS="desktop"' -Wait
+          $run = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
+          Set-ItemProperty $run 'MicAI-Orchestrator' 'old'  # as if turned on in the app's own settings
+          $old = "$HOME\.micai-orchestrator"; New-Item -ItemType Directory $old | Out-Null
+          '{"dictate": [119], "idle_minutes": 15}' | Set-Content "$old\settings.json"
+          Start-Process dist\Keytalkie-Setup.exe '/VERYSILENT /SUPPRESSMSGBOXES' -Wait
+          $app = "$env:LOCALAPPDATA\Programs\Keytalkie"
+          $p = Start-Process "$app\runtime\pythonw.exe" "`"$app\app\app.py`" --quiet" -PassThru
+          Start-Sleep 12; Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
+          $desktop = [Environment]::GetFolderPath('Desktop'); $menu = [Environment]::GetFolderPath('Programs')
+          $checks = [ordered]@{
+            'old program gone' = -not (Test-Path "$env:LOCALAPPDATA\Programs\MicAI-Orchestrator")
+            'old shortcuts gone' = -not ((Test-Path "$desktop\MicAI-Orchestrator.lnk") -or (Test-Path "$menu\MicAI-Orchestrator.lnk"))
+            'new shortcuts there' = (Test-Path "$desktop\Keytalkie.lnk") -and (Test-Path "$menu\Keytalkie.lnk")
+            'still starts with Windows' = (Get-ItemProperty $run).Keytalkie -like '*Programs\Keytalkie\*--quiet'
+            'old startup entry gone' = -not (Get-ItemProperty $run).'MicAI-Orchestrator'
+            'settings moved' = (-not (Test-Path $old)) -and ((Get-Content "$HOME\.keytalkie\settings.json" -Raw | ConvertFrom-Json).idle_minutes -eq 15)
+            'one entry in Installed apps' = @(Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*' | Where-Object DisplayName -match 'Keytalkie|MicAI').Count -eq 1
+          }
+          $checks.GetEnumerator() | ForEach-Object { "$($_.Value)  $($_.Key)" }
+          if ($checks.Values -contains $false) { Get-Content "$HOME\.keytalkie\log.txt" -ErrorAction SilentlyContinue; exit 1 }
       - name: Checksum
         shell: bash
-        run: cd dist && sha256sum MicAI-Orchestrator-Setup.exe | tee MicAI-Orchestrator-Setup.exe.sha256
+        run: cd dist && sha256sum Keytalkie-Setup.exe | tee Keytalkie-Setup.exe.sha256
       - uses: actions/upload-artifact@v4
         with:
           name: installer
-          path: dist/MicAI-Orchestrator-Setup.exe*
+          path: dist/Keytalkie-Setup.exe*
 
   release:
     if: startsWith(github.ref, 'refs/tags/v')
@@ -67,4 +93,4 @@ jobs:
       - name: Draft a release, to be checked and published by hand
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" MicAI-Orchestrator-Setup.exe* --repo "$GITHUB_REPOSITORY" --draft --generate-notes --title "$GITHUB_REF_NAME"
+        run: gh release create "$GITHUB_REF_NAME" Keytalkie-Setup.exe* --repo "$GITHUB_REPOSITORY" --draft --generate-notes --title "$GITHUB_REF_NAME"

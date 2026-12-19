@@ -8,9 +8,10 @@ import sys
 import threading
 import urllib.error
 import urllib.request
-from pathlib import Path
 
-FOLDER = Path.home() / ".micai-orchestrator" / "whisper"
+import home
+
+FOLDER = home.folder() / "whisper"
 SOURCE = ("https://huggingface.co/onnx-community/whisper-large-v3-turbo/resolve/"
           "360ebcde2559d60bb474678be3c1de9ef347d01a/")
 FILES = {  # name: (size in bytes, SHA-256)

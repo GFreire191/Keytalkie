@@ -6,7 +6,7 @@ from tkinter import ttk
 
 import model
 
-log = logging.getLogger("micai-orchestrator")
+log = logging.getLogger("keytalkie")
 
 
 class Welcome:
@@ -14,14 +14,14 @@ class Welcome:
         self.on_ui, self.ready, self.cancelled = on_ui, ready, cancelled
         self.stop = threading.Event()
         w = self.window = tk.Toplevel(root)
-        w.title("Welcome to MicAI-Orchestrator")
+        w.title("Welcome to Keytalkie")
         w.resizable(False, False)
         w.protocol("WM_DELETE_WINDOW", self.cancel)
         f = ttk.Frame(w, padding=24)
         f.grid()
         ttk.Label(f, text="One download, then you can talk", font=("Segoe UI Semibold", 13)).pack(anchor="w")
         ttk.Label(f, wraplength=430, justify="left", text=(
-            f"MicAI-Orchestrator turns speech into text on your PC, so it needs a speech model "
+            f"Keytalkie turns speech into text on your PC, so it needs a speech model "
             f"({model.TOTAL / 1e9:.1f} GB). You only download it once.")).pack(anchor="w", pady=(8, 16))
         self.bar = ttk.Progressbar(f, length=430, maximum=1000)
         self.bar.pack()

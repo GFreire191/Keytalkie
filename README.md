@@ -1,8 +1,10 @@
-# MicAI-Orchestrator
+# Keytalkie
 
-Dictation for Windows that runs entirely on your PC. Hold a key, speak, and let go: your words are typed wherever your cursor is, terminals included.
+**One key per Claude session. Hold it and talk.**
 
-It also works with the Claude desktop app. Each Claude Code session can have its own shortcut, so you can dictate into it from any window without clicking there first.
+Keytalkie is dictation for Windows that works like a walkie-talkie. Give each Claude Code session its own key, then talk to any of them from any window, without clicking there first. Another key types wherever your cursor is, in any app, terminals included.
+
+It's free, and your voice is turned into text on your own PC.
 
 ![The indicator shown while you speak, naming the Claude session your words are going to](docs/pill.png)
 
@@ -25,11 +27,11 @@ It also works with the Claude desktop app. Each Claude Code session can have its
 - About 2 GB of disk space
 - The Claude desktop app, only for the Claude shortcuts
 
-I've only used it on one PC, with an AMD RX 5700 XT on Windows 11. If it works on yours, or doesn't, please [tell me](https://github.com/GFreire191/MicAI-Orchestrator/issues).
+I've only used it on one PC, with an AMD RX 5700 XT on Windows 11. If it works on yours, or doesn't, please [tell me](https://github.com/GFreire191/Keytalkie/issues).
 
 ## Install
 
-1. Download **MicAI-Orchestrator-Setup.exe** from the [latest release](https://github.com/GFreire191/MicAI-Orchestrator/releases/latest) and open it. It doesn't need administrator rights.
+1. Download **Keytalkie-Setup.exe** from the [latest release](https://github.com/GFreire191/Keytalkie/releases/latest) and open it. It doesn't need administrator rights.
 2. Windows may say it protected your PC, because the installer isn't signed. If you're happy to go ahead, click **More info**, then **Run anyway**.
 3. When the app opens, click **Download** to get the speech model (1.6 GB). You only do this once.
 
@@ -51,7 +53,7 @@ The first dictation after the model has unloaded takes about 5 seconds longer, b
 ## Privacy
 
 - **Your voice stays on your PC.** Once installed, the app doesn't send audio or text anywhere itself. Words typed into Claude or another app are handled by that app as usual.
-- **Nothing you say is saved.** The log, `.micai-orchestrator\log.txt` in your user folder, holds only times and errors. Your last dictation is kept in memory until you quit, so you can copy it.
+- **Nothing you say is saved.** The log, `.keytalkie\log.txt` in your user folder, holds only times and errors. Your last dictation is kept in memory until you quit, so you can copy it.
 - **The microphone** captures sound only while you're dictating.
 - **Your keyboard:** to notice your shortcuts in any app, it has to see every key press. It doesn't record them. The code is in [keys.py](keys.py) and [win.py](win.py).
 - **Claude's files:** to list your sessions, it reads their names, folders and dates from the Claude app's files on your PC. It never changes them.
@@ -71,7 +73,7 @@ The first dictation after the model has unloaded takes about 5 seconds longer, b
 
 **Update:** quit the app, then run the new installer. Your settings are kept.
 
-**Remove:** quit the app, then uninstall MicAI-Orchestrator in Windows' **Settings > Apps > Installed apps**. It asks whether to delete your settings and the speech model too.
+**Remove:** quit the app, then uninstall Keytalkie in Windows' **Settings > Apps > Installed apps**. It asks whether to delete your settings and the speech model too.
 
 ## How it works
 
@@ -89,28 +91,28 @@ The first dictation after the model has unloaded takes about 5 seconds longer, b
 
 ### Run it from source
 
-You need [Git](https://git-scm.com/) and [uv](https://docs.astral.sh/uv/). This sets up Python, the packages and the speech model in `.micai-orchestrator` in your user folder, and adds shortcuts. Run `install.ps1` again after changing the code.
+You need [Git](https://git-scm.com/) and [uv](https://docs.astral.sh/uv/). This sets up Python, the packages and the speech model in `.keytalkie` in your user folder, and adds shortcuts. Run `install.ps1` again after changing the code.
 
 ```powershell
-git clone https://github.com/GFreire191/MicAI-Orchestrator.git
-cd MicAI-Orchestrator
+git clone https://github.com/GFreire191/Keytalkie.git
+cd Keytalkie
 powershell -ExecutionPolicy Bypass -File .\install.ps1
 ```
 
 ### Run the tests
 
-Run these from the `MicAI-Orchestrator` folder:
+Run these from the `Keytalkie` folder:
 
 ```powershell
-& "$HOME\.micai-orchestrator\venv\Scripts\python.exe" tests\test_logic.py
+& "$HOME\.keytalkie\venv\Scripts\python.exe" tests\test_logic.py
 ```
 
-`tests\e2e.py` tests the whole app by pressing real keys and typing into a test window, so quit MicAI-Orchestrator and leave the PC alone while it runs. It needs `psutil`, and a clip that you make first with `tests\make_clip.ps1`:
+`tests\e2e.py` tests the whole app by pressing real keys and typing into a test window, so quit Keytalkie and leave the PC alone while it runs. It needs `psutil`, and a clip that you make first with `tests\make_clip.ps1`:
 
 ```powershell
-uv pip install --python "$HOME\.micai-orchestrator\venv\Scripts\python.exe" psutil
+uv pip install --python "$HOME\.keytalkie\venv\Scripts\python.exe" psutil
 powershell -ExecutionPolicy Bypass -File tests\make_clip.ps1
-& "$HOME\.micai-orchestrator\venv\Scripts\python.exe" tests\e2e.py .
+& "$HOME\.keytalkie\venv\Scripts\python.exe" tests\e2e.py .
 ```
 
 ## Credits

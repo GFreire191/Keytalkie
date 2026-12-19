@@ -89,6 +89,16 @@ class Invented(unittest.TestCase):
         for t, c in (("you", -1.0), ("Thank you.", -.64), (".", -.1), ("*throwing*", -.2), ("so", -1.54)): self.assertTrue(worker.invented(t, c), t)
     def test_real_words_kept(self):
         for t, c in (("Thank you.", -.1), ("Hold on.", -.71), ("about the", -.95), ("Obrigado.", -.2), ("Sim.", -.3)): self.assertFalse(worker.invented(t, c), t)
+class Home(unittest.TestCase):
+    def test_folder_from_first_version(self):
+        import home, tempfile; was = home.NEW, home.OLD; t = Path(tempfile.mkdtemp()); home.NEW, home.OLD = t/"new", t/"old"
+        try:
+            self.assertEqual(home.folder(), home.NEW); home.adopt(); self.assertFalse(home.NEW.exists())
+            home.OLD.mkdir(); (home.OLD/"settings.json").write_text("mine"); f = (home.OLD/"log.txt").open("w")
+            home.adopt(); self.assertEqual(home.folder(), home.OLD)      # in use: keep going with the old one
+            f.close(); home.adopt(); self.assertEqual(home.folder(), home.NEW); self.assertEqual((home.NEW/"settings.json").read_text(), "mine"); self.assertFalse(home.OLD.exists())
+            home.OLD.mkdir(); home.adopt(); self.assertEqual((home.NEW/"settings.json").read_text(), "mine")   # never overwrites
+        finally: home.NEW, home.OLD = was
 class Runaway(unittest.TestCase):
     def test_stuck(self):
         self.assertEqual(worker.runaway([1, 2] + [7]*8), 7); self.assertEqual(worker.runaway([1] + [3, 4, 5]*5), 12)
