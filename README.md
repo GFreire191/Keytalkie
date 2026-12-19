@@ -2,11 +2,11 @@
 
 **One key per Claude session. Hold it and talk.**
 
+![Animated demo: holding F1, F2 or F3 and speaking puts the words into three different Claude sessions](docs/demo.gif)
+
 Keytalkie is dictation for Windows that works like a walkie-talkie. Give each Claude Code session its own key, then talk to any of them from any window, without clicking there first. Another key types wherever your cursor is, in any app, terminals included.
 
 It's free, and your voice is turned into text on your own PC.
-
-![The indicator shown while you speak, naming the Claude session your words are going to](docs/pill.png)
 
 ## What it does
 
