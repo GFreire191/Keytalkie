@@ -4,7 +4,6 @@ import json
 import logging
 import os
 import queue
-import struct
 import subprocess
 import sys
 import threading
@@ -22,6 +21,9 @@ import audio
 import cleanup
 import early
 import keys
+import languages
+import model
+import welcome
 import win
 from settings import SettingsWindow
 
@@ -38,7 +40,7 @@ DEFAULTS = {
     "targets": [],
     "mode": "hold",
     "mic": None,
-    "language": "??",          # "en", "pt", or "??" to choose between the two each time
+    "languages": None,         # codes of the languages you speak; None until first worked out
     "auto_send": False,
     "remove_fillers": True,
     "idle_minutes": 5,
@@ -55,6 +57,10 @@ def load_settings():
         pass
     except (OSError, ValueError):
         log.exception("settings unreadable, using defaults")
+    # Older versions offered English, Portuguese or both.
+    language = settings.pop("language", None)
+    if not settings["languages"]:
+        settings["languages"] = {"??": ["en", "pt"], None: None}.get(language, [language]) or languages.from_windows()
     # Before there could be many, there was one chosen session.
     keys_, session = settings.pop("chosen", []), settings.pop("chosen_session", None)
     if session:
@@ -77,7 +83,8 @@ def save_settings(settings):
 class Transcriber:
     """Runs worker.py on demand and closes it after a quiet spell to free its memory."""
 
-    def __init__(self, idle_minutes):
+    def __init__(self, idle_minutes, on_slow=lambda: None):
+        self.on_slow = on_slow  # called when there is no suitable graphics card
         self.idle_minutes = idle_minutes
         self.lock = threading.RLock()
         self.proc = None
@@ -97,7 +104,8 @@ class Transcriber:
                 creationflags=subprocess.CREATE_NO_WINDOW)
             self.ready = False
 
-    def transcribe(self, samples, language):
+    def transcribe(self, samples, spoken):
+        """[[text, language], ...] for each stretch of the audio."""
         with self.lock:
             self.start()
             try:
@@ -106,13 +114,16 @@ class Transcriber:
                     if not hello.get("ready"):
                         raise RuntimeError(hello.get("error", "model did not load"))
                     self.ready = True
+                    if not hello.get("graphics_card", True):
+                        self.on_slow()
                 raw = samples.tobytes()
-                self.proc.stdin.write(struct.pack("<I2s", len(raw), language.encode()) + raw)
+                request = {"bytes": len(raw), "languages": spoken}
+                self.proc.stdin.write(json.dumps(request).encode() + b"\n" + raw)
                 self.proc.stdin.flush()
                 reply = self._read()
                 if "error" in reply:
                     raise RuntimeError(reply["error"])
-                return reply["text"]
+                return reply["parts"]
             except Exception:
                 self.stop()
                 raise
@@ -246,10 +257,14 @@ class App:
         self.events = queue.SimpleQueue()
         self.jobs = queue.SimpleQueue()
         self.recorder = audio.Recorder()
-        self.transcriber = Transcriber(self.settings["idle_minutes"])
+        self.transcriber = Transcriber(self.settings["idle_minutes"], lambda: self.note(
+            "No suitable graphics card, so writing will be slow."))
         self.overlay = Overlay(self.root, lambda: self.recorder.level)
         self.last_text = ""
+        self.last_language = "en"
         self.settings_window = None
+        self.welcome = None
+        self.model_ready = False
         self.busy = 0
         self.aim = None
         self.matcher = keys.Matcher(self._on_key_event, win.is_down)
@@ -263,7 +278,8 @@ class App:
         threading.Thread(target=self._control, daemon=True, name="control").start()
         threading.Thread(target=self._write, daemon=True, name="writer").start()
         self._tray()
-        if show_settings:
+        self.model_ready = model.ready()
+        if not self.model_ready or show_settings:
             self.root.after(200, self.open_settings)
         if not self.hook.ok:
             self.note("Couldn't watch the keyboard. Try restarting the app.")
@@ -321,10 +337,14 @@ class App:
                     self.on_ui(self._captured, value)
                 elif kind == "start":
                     target, began = value, when
+                    if not self.model_ready:
+                        self.matcher.reset()
+                        self.note("The speech model isn't downloaded yet.")
+                        continue
                     self.recorder.start(self.settings["mic"])  # first, so no speech is missed
                     self.recording = True
                     self.transcriber.start()
-                    self.head_start = early.HeadStart(self.recorder, self._transcribe)
+                    self.head_start = early.HeadStart(self.recorder, self._transcribe, self._space)
                     self.recorder.started.wait(1.5)
                     self._aim(target)
                 elif kind == "retarget":
@@ -359,7 +379,14 @@ class App:
                 self.note("Couldn't use the microphone. Check it in Settings.")
 
     def _transcribe(self, samples):
-        return self.transcriber.transcribe(samples, self.settings["language"])
+        """Tidied text. Each stretch is tidied by the rules of its own language."""
+        parts = self.transcriber.transcribe(samples, self.settings["languages"])
+        self.last_language = parts[-1][1]
+        tidy = [cleanup.clean(text, language, self.settings["remove_fillers"]) for text, language in parts]
+        return self._space().join(t for t in tidy if t)
+
+    def _space(self):
+        return "" if self.last_language in languages.UNSPACED else " "
 
     def _finish(self):
         self.recording = False
@@ -412,7 +439,7 @@ class App:
             problem = None
             try:
                 heard, reused = get_text()
-                text = cleanup.clean(heard, self.settings["corrections"], self.settings["remove_fillers"])
+                text = cleanup.apply_corrections(heard, self.settings["corrections"])
                 log.info("%.1fs of speech: text ready %.2fs after stopping%s", seconds,
                          time.perf_counter() - began, " (head start)" if reused else "")
                 if not text:
@@ -443,7 +470,7 @@ class App:
             problem = win.focus_claude(aim["session"])
             if problem:
                 return problem
-        if not win.type_text(text + " "):
+        if not win.type_text(text + self._space()):
             return "Couldn't type here."
         if aim["kind"] in ("claude", "session") and self.settings["auto_send"]:
             time.sleep(0.15)
@@ -482,6 +509,11 @@ class App:
         self.root.after(300, self.root.destroy)
 
     def open_settings(self):
+        if not self.model_ready:
+            if not (self.welcome and self.welcome.window.winfo_exists()):
+                self.welcome = welcome.Welcome(self.root, self.on_ui, self._model_arrived, self._no_model)
+            self.welcome.window.lift()
+            return
         if self.settings_window and self.settings_window.window.winfo_exists():
             self.settings_window.window.deiconify()
             self.settings_window.window.lift()
@@ -489,12 +521,46 @@ class App:
         else:
             self.settings_window = SettingsWindow(self)
 
+    def _model_arrived(self):
+        self.model_ready = True
+        self.open_settings()
+
+    def _no_model(self):
+        self.note("Click the microphone by the clock to continue.")
+
     def _captured(self, combo):
         if self.settings_window:
             self.settings_window.captured(combo)
 
 
+def check(report):
+    """Used when building: is everything the app needs included?"""
+    problems = []
+
+    def automation():  # on a thread of its own, as in the app
+        try:
+            import comtypes
+            comtypes.CoInitializeEx(0)
+            win._automation()
+        except Exception as exc:
+            problems.append(repr(exc))
+    thread = threading.Thread(target=automation)
+    thread.start()
+    thread.join()
+    import pystray  # noqa: F401
+    from PIL import Image
+    Image.open(HERE / "icon.ico").load()
+    root = tk.Tk()
+    root.withdraw()
+    root.iconbitmap(default=str(HERE / "icon.ico"))
+    root.destroy()
+    Path(report).write_text(f"languages {len(languages.NAMES)}, model ready {model.ready()}, problems {problems}\n")
+    sys.exit(bool(problems))
+
+
 def main():
+    if "--check" in sys.argv:
+        return check(sys.argv[sys.argv.index("--check") + 1])
     HOME.mkdir(exist_ok=True)
     handler = RotatingFileHandler(HOME / "log.txt", maxBytes=200_000, backupCount=1, encoding="utf-8")
     logging.basicConfig(level=logging.INFO, handlers=[handler], format="%(asctime)s %(levelname)s %(message)s")
@@ -504,7 +570,9 @@ def main():
     if ctypes.get_last_error() == 183:  # already running: ask that one to open Settings
         k32.SetEvent(event)
         return
+    k32.CreateMutexW(None, False, "MicAIOrchestratorRunning")  # lets the installer see it's open
     try:
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("GFreire191.MicAI-Orchestrator")
         ctypes.windll.shcore.SetProcessDpiAwareness(2)
     except (AttributeError, OSError):
         pass

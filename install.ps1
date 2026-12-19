@@ -9,7 +9,7 @@ $root = Join-Path $HOME '.micai-orchestrator'
 $app = Join-Path $root 'app'
 $py = Join-Path $root 'venv\Scripts\python.exe'
 New-Item -ItemType Directory -Force $app | Out-Null
-foreach ($f in 'app.py','audio.py','cleanup.py','early.py','keys.py','sessions.py','settings.py','win.py','worker.py','requirements.txt','icon.ico') {
+foreach ($f in 'app.py','audio.py','cleanup.py','early.py','keys.py','languages.py','model.py','sessions.py','settings.py','welcome.py','win.py','worker.py','requirements.txt','icon.ico') {
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot $f) -Destination $app -Force
 }
 if (-not (Test-Path $py)) {
@@ -18,21 +18,8 @@ if (-not (Test-Path $py)) {
 }
 uv pip install --python $py -r (Join-Path $app 'requirements.txt')
 if ($LASTEXITCODE) { throw 'Installing the Python packages failed. If MicAI-Orchestrator is running, quit it and try again.' }
-$model = Join-Path $root 'whisper'
-$files = @{
-    'onnx/encoder_model_fp16.onnx' = 1274342603; 'onnx/decoder_model_merged_fp16.onnx' = 344227339
-    'config.json' = 0; 'generation_config.json' = 0; 'preprocessor_config.json' = 0
-    'vocab.json' = 0; 'added_tokens.json' = 0; 'merges.txt' = 0; 'tokenizer.json' = 0; 'tokenizer_config.json' = 0
-}
-New-Item -ItemType Directory -Force (Join-Path $model 'onnx') | Out-Null
-$base = 'https://huggingface.co/onnx-community/whisper-large-v3-turbo/resolve/360ebcde2559d60bb474678be3c1de9ef347d01a'
-foreach ($f in $files.Keys) {
-    $to = Join-Path $model $f
-    if ((Test-Path $to) -and ($files[$f] -eq 0 -or (Get-Item $to).Length -eq $files[$f])) { continue }
-    Write-Output "Downloading $f"
-    curl.exe -fL --retry 3 -o $to "$base/$f"
-    if ($LASTEXITCODE) { throw "Download of $f failed." }
-}
+& $py (Join-Path $app 'model.py')
+if ($LASTEXITCODE) { throw 'Getting the speech model failed. Run this again to continue.' }
 if ($NoShortcuts) { return }
 $shell = New-Object -ComObject WScript.Shell
 foreach ($folder in [Environment]::GetFolderPath('Programs'), [Environment]::GetFolderPath('Desktop')) {

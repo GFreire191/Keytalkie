@@ -1,7 +1,7 @@
 import sys, unittest
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent.parent))
-from cleanup import clean
+from cleanup import apply_corrections, clean
 from keys import Matcher, describe, problem_with
 import time, logging
 import numpy as np, worker, audio, early
@@ -63,18 +63,21 @@ class Keys(unittest.TestCase):
         self.assertIsNone(problem_with({F8})); self.assertIsNone(problem_with({CTRL, D})); self.assertIsNone(problem_with({0xA3})); self.assertIsNone(problem_with({5}))
 
 class Cleanup(unittest.TestCase):
-    def check(self, a, b, **k): self.assertEqual(clean(a, **k), b)
+    def check(self, a, b, lang="en"): self.assertEqual(clean(a, lang), b)
     def test_english(self):
         self.check("Open the page, and um, add a button.", "Open the page, and add a button.")
         self.check("Um, I, I think the the test, uh, failed.", "I think the test failed.")
         self.check("The umbrella is in the summer house.", "The umbrella is in the summer house.")
     def test_portuguese_um_kept(self):
-        self.check("Adiciona um botÃ£o para mudar o atalho.", "Adiciona um botÃ£o para mudar o atalho.")
-        self.check("Quero um teste.", "Quero um teste.")
-        self.check("Uh, isto nÃ£o estÃ¡ bem.", "Isto nÃ£o estÃ¡ bem.")
+        self.check("Adiciona um botão para mudar o atalho.", "Adiciona um botão para mudar o atalho.", "pt")
+        self.check("Quero um um teste.", "Quero um teste.", "pt")
+        self.check("Uh, isto não está bem.", "Isto não está bem.", "pt")
+    def test_other_languages_left_alone(self):
+        self.check("Er geht um die Ecke.", "Er geht um die Ecke.", "de"); self.check("Nous nous levons.", "Nous nous levons.", "fr")
+        self.check("Er is iemand.", "Er is iemand.", "nl"); self.check("今日はいい天気です。", "今日はいい天気です。", "ja")
     def test_corrections(self):
-        self.check("Ask cloud code about clouds.", "Ask Claude Code about clouds.", corrections={"cloud code": "Claude Code"})
-        self.check("use a path", r"use C:\1", corrections={"a path": r"C:\1"})
+        self.assertEqual(apply_corrections("Ask cloud code about clouds.", {"cloud code": "Claude Code"}), "Ask Claude Code about clouds.")
+        self.assertEqual(apply_corrections("use a path", {"a path": r"C:\1"}), r"use C:\1")
     def test_only_filler(self): self.check("Um.", "")
 
 class Split(unittest.TestCase):
@@ -86,12 +89,51 @@ class Invented(unittest.TestCase):
         for t, c in (("you", -1.0), ("Thank you.", -.64), (".", -.1), ("*throwing*", -.2), ("so", -1.54)): self.assertTrue(worker.invented(t, c), t)
     def test_real_words_kept(self):
         for t, c in (("Thank you.", -.1), ("Hold on.", -.71), ("about the", -.95), ("Obrigado.", -.2), ("Sim.", -.3)): self.assertFalse(worker.invented(t, c), t)
+class Runaway(unittest.TestCase):
+    def test_stuck(self):
+        self.assertEqual(worker.runaway([1, 2] + [7]*8), 7); self.assertEqual(worker.runaway([1] + [3, 4, 5]*5), 12)
+    def test_speech(self):
+        for t in ([], [1, 2, 3], [5]*7, [1, 2]*4, list(range(50))): self.assertEqual(worker.runaway(t), 0)
 class Language(unittest.TestCase):
     def test_choice(self):
-        w = worker.Whisper.__new__(worker.Whisper); w.language_ids = {"en": 0, "pt": 1}; w.last_language = None
-        self.assertEqual(w.choose_language([1, 5, 99], 4), "pt")      # a third language never wins
-        self.assertEqual(w.choose_language([3, 1, 0], .8), "pt")      # close call on a short clip
-        self.assertEqual(w.choose_language([9, 1, 0], .8), "en"); self.assertEqual(w.choose_language([1, 2, 0], 3), "pt")
+        w = worker.Whisper.__new__(worker.Whisper); w.language_ids = {"en": 0, "pt": 1, "fr": 2}; w.last_language = None; two = ["en", "pt"]
+        self.assertEqual(w.choose_language([1, 5, 99], 4, two), "pt")      # a language you don't speak never wins
+        self.assertEqual(w.choose_language([3, 1, 0], .8, two), "pt")      # close call on a short clip
+        self.assertEqual(w.choose_language([9, 1, 0], .8, two), "en"); self.assertEqual(w.choose_language([1, 2, 9], 3, ["en", "pt", "fr"]), "fr")
+        self.assertEqual(w.choose_language([1, 2, 1], .8, two), "pt")      # the last one used is no longer spoken
+    def test_old_setting(self):
+        import app, tempfile, json; app.SETTINGS = Path(tempfile.mkdtemp())/"s.json"
+        for old, new in (("??", ["en", "pt"]), ("pt", ["pt"]), ("en", ["en"])):
+            app.SETTINGS.write_text(json.dumps({"language": old})); self.assertEqual(app.load_settings()["languages"], new)
+        app.SETTINGS.unlink(); self.assertIn("en", app.load_settings()["languages"])
+class Download(unittest.TestCase):
+    """Against a small local server, with interruptions and damage."""
+    def setUp(self):
+        import hashlib, http.server, model, tempfile, threading
+        self.m = model; data = self.data = bytes(range(256)) * 20000; self.asked = asked = []; self.cut = [0]; cut = self.cut; self.bad = [False]; bad = self.bad
+        class H(http.server.BaseHTTPRequestHandler):
+            def do_GET(s):
+                at = int((s.headers.get("Range") or "bytes=0-")[6:-1]); asked.append(at); body = data[at:]
+                if bad[0]: body = b"x" * len(body)
+                s.send_response(206 if at else 200); s.send_header("Content-Length", str(len(body))); s.end_headers(); s.wfile.write(body[:cut[0] or None])
+            def log_message(s, *a): pass
+        self.srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H); threading.Thread(target=self.srv.serve_forever, daemon=True).start()
+        self.old = (model.FOLDER, model.SOURCE, model.FILES, model.TOTAL)
+        model.FOLDER = Path(tempfile.mkdtemp()); model.SOURCE = f"http://127.0.0.1:{self.srv.server_port}/"; model.FILES = {"onnx/a": (len(data), hashlib.sha256(data).hexdigest())}; model.TOTAL = len(data)
+    def tearDown(self): self.srv.shutdown(); self.srv.server_close(); self.m.FOLDER, self.m.SOURCE, self.m.FILES, self.m.TOTAL = self.old
+    def test_whole(self):
+        seen = []; self.assertFalse(self.m.ready()); self.m.download(lambda d, t: seen.append(d)); self.assertTrue(self.m.ready()); self.assertEqual(seen[-1], len(self.data)); self.assertEqual((self.m.FOLDER/"onnx/a").read_bytes(), self.data)
+    def test_cut_then_continued(self):
+        self.cut[0] = 2_000_000
+        with self.assertRaises(Exception): self.m.download()
+        self.assertFalse(self.m.ready()); self.cut[0] = 0; self.m.download(); self.assertTrue(self.m.ready()); self.assertGreater(self.asked[-1], 0); self.assertEqual((self.m.FOLDER/"onnx/a").read_bytes(), self.data)
+    def test_damage_is_refused(self):
+        self.bad[0] = True
+        with self.assertRaises(OSError): self.m.download()
+        self.assertFalse(self.m.ready()); self.bad[0] = False; self.m.download(); self.assertTrue(self.m.ready())
+    def test_stop(self):
+        import threading; e = threading.Event(); e.set()
+        with self.assertRaises(self.m.Stopped): self.m.download(stop=e)
 class HeadStartTest(unittest.TestCase):
     class Rec:
         def __init__(self): self.blocks = []; self.last_loud_frame = 0; self.t = 0

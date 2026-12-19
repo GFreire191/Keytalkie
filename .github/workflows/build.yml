@@ -1,0 +1,70 @@
+name: Build
+
+on:
+  push:
+    branches: [main, "feat/**"]
+    tags: ["v*"]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  installer:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install packages
+        run: pip install -r requirements.txt
+      - name: Test
+        run: python tests/test_logic.py
+      - name: Pick the version
+        shell: bash
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then echo "VERSION=${GITHUB_REF_NAME#v}"; else echo "VERSION=0.0.${{ github.run_number }}"; fi >> "$GITHUB_ENV"
+      - name: Pack the app
+        run: python installer/pack.py
+      - name: Build the installer
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup --no-progress -y }
+          & $iscc /Qp "/DVersion=$env:VERSION" installer\setup.iss
+          if ($LASTEXITCODE) { exit 1 }
+      - name: Install it like a person would, check it, and remove it
+        run: |
+          $p = Start-Process dist\MicAI-Orchestrator-Setup.exe '/VERYSILENT /SUPPRESSMSGBOXES /LOG=setup.log' -Wait -PassThru
+          if ($p.ExitCode) { Get-Content setup.log; exit 1 }
+          $app = "$env:LOCALAPPDATA\Programs\MicAI-Orchestrator"
+          & "$app\runtime\python.exe" "$app\app\worker.py" --check
+          if ($LASTEXITCODE) { exit 1 }
+          $p = Start-Process "$app\runtime\pythonw.exe" "`"$app\app\app.py`" --check `"$pwd\check.txt`"" -Wait -PassThru
+          Get-Content check.txt
+          if ($p.ExitCode) { exit 1 }
+          Start-Process "$app\unins000.exe" '/VERYSILENT /SUPPRESSMSGBOXES' -Wait
+          Start-Sleep 5
+          if (Test-Path "$app\app") { throw 'Uninstalling left the app behind.' }
+      - name: Checksum
+        shell: bash
+        run: cd dist && sha256sum MicAI-Orchestrator-Setup.exe | tee MicAI-Orchestrator-Setup.exe.sha256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: installer
+          path: dist/MicAI-Orchestrator-Setup.exe*
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: installer
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: installer
+      - name: Draft a release, to be checked and published by hand
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" MicAI-Orchestrator-Setup.exe* --repo "$GITHUB_REPOSITORY" --draft --generate-notes --title "$GITHUB_REF_NAME"

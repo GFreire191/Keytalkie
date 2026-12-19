@@ -18,7 +18,8 @@ log = logging.getLogger("micai-orchestrator")
 
 
 class HeadStart:
-    def __init__(self, recorder, transcribe):
+    def __init__(self, recorder, transcribe, space=lambda: " "):
+        self.space = space       # what goes between two stretches of text
         self.recorder = recorder
         self.transcribe = transcribe
         self.settled = []        # text of finished stretches
@@ -64,4 +65,4 @@ class HeadStart:
             self.reused = False
         else:
             self.reused = True
-        return " ".join(t for t in (*self.settled, self.text) if t)
+        return self.space().join(t for t in (*self.settled, self.text) if t)

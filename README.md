@@ -12,7 +12,7 @@ It also works with the Claude desktop app. Each Claude Code session can have its
 - **Hold, click, or both.** Hold the key while you speak, or click once to start and again to stop.
 - **A shortcut for each Claude session.** Add as many as you want. The indicator shows which session your words are going to.
 - **Shortcuts for new sessions.** Start one in any project or environment in Claude's sidebar, with your words already typed in. You press Enter to send.
-- **English and Portuguese.** It picks the language each time you dictate, or you can fix it to one.
+- **100 languages.** Choose the ones you speak, and it picks between them each time you dictate.
 - **Tidier text.** It removes "um", "uh" and repeated words, and applies your own corrections for names it mishears.
 - **Memory back when idle.** The speech model unloads after a quiet spell that you choose.
 
@@ -21,31 +21,19 @@ It also works with the Claude desktop app. Each Claude Code session can have its
 ## What you need
 
 - Windows 10 or 11, 64-bit (tested only on Windows 11)
-- A graphics card that supports DirectX 12, with about 2.5 GB of memory free. Without one, the model runs on the processor, which I haven't tested and expect to be slow.
+- A graphics card that supports DirectX 12, with about 2.5 GB of memory free. Without one it still works, but a sentence takes about 15 seconds and 8 GB of memory, so I don't recommend it.
 - About 2 GB of disk space
-- [uv](https://docs.astral.sh/uv/), which sets up Python for you
-- [Git](https://git-scm.com/), to download the code
 - The Claude desktop app, only for the Claude shortcuts
+
+I've only used it on one PC, with an AMD RX 5700 XT on Windows 11. If it works on yours, or doesn't, please [tell me](https://github.com/GFreire191/MicAI-Orchestrator/issues).
 
 ## Install
 
-1. If you don't have uv, install it, then open a new PowerShell window:
+1. Download **MicAI-Orchestrator-Setup.exe** from the [latest release](https://github.com/GFreire191/MicAI-Orchestrator/releases/latest) and open it. It doesn't need administrator rights.
+2. Windows may say it protected your PC, because the installer isn't signed. If you're happy to go ahead, click **More info**, then **Run anyway**.
+3. When the app opens, click **Download** to get the speech model (1.6 GB). You only do this once.
 
-   ```powershell
-   winget install astral-sh.uv
-   ```
-
-2. Download the code and run the installer. The first time, it downloads about 1.7 GB, mostly the speech model.
-
-   ```powershell
-   git clone https://github.com/GFreire191/MicAI-Orchestrator.git
-   cd MicAI-Orchestrator
-   powershell -ExecutionPolicy Bypass -File .\install.ps1
-   ```
-
-3. Open **MicAI-Orchestrator** from your desktop or the Start menu.
-
-To start it when you sign in, tick **Start with Windows** on the General tab in Settings.
+The installer is built by [GitHub Actions](.github/workflows/build.yml) from the code in this repo. You can compare your download with the `.sha256` file beside it. It contains the official Python runtime and the app's own code, which you can read after installing.
 
 ## Use
 
@@ -71,7 +59,9 @@ The first dictation after the model has unloaded takes about 5 seconds longer, b
 ## Limits
 
 - It can't type into apps running as administrator.
-- If you mix English and Portuguese in one sentence, it picks one language for both.
+- If you mix languages in one sentence, it picks one for the whole sentence.
+- Accuracy varies by language. I've only measured English, and used Portuguese. Whisper is generally weaker in languages with less recorded speech.
+- The app's own menus and messages are in English.
 - Bluetooth microphones take a moment to open, so pause briefly before you speak.
 - The Claude shortcuts work with the desktop app. For Claude Code in a terminal, use the cursor shortcut.
 - New-session shortcuts need Claude's sidebar to be showing.
@@ -79,9 +69,9 @@ The first dictation after the model has unloaded takes about 5 seconds longer, b
 
 ## Update or remove
 
-**Update:** quit the app, run `git pull`, then run `install.ps1` again. Your settings are kept.
+**Update:** quit the app, then run the new installer. Your settings are kept.
 
-**Remove:** untick **Start with Windows**, quit the app, then delete the `.micai-orchestrator` folder in your user folder and the two **MicAI-Orchestrator** shortcuts, on your desktop and in the Start menu.
+**Remove:** quit the app, then uninstall MicAI-Orchestrator in Windows' **Settings > Apps > Installed apps**. It asks whether to delete your settings and the speech model too.
 
 ## How it works
 
@@ -92,12 +82,24 @@ The first dictation after the model has unloaded takes about 5 seconds longer, b
 | `audio.py` | Captures the microphone, which is made ready in advance so your first sound isn't lost |
 | `early.py` | Starts writing while you pause, so the text is nearly ready when you stop |
 | `worker.py` | Runs Whisper in a separate process that closes when idle |
+| `model.py`, `welcome.py` | Download the speech model the first time, and check it |
+| `languages.py` | The languages it can write |
 | `cleanup.py` | Removes filler words and applies your corrections |
 | `sessions.py`, `settings.py` | The session list and the Settings window |
 
+### Run it from source
+
+You need [Git](https://git-scm.com/) and [uv](https://docs.astral.sh/uv/). This sets up Python, the packages and the speech model in `.micai-orchestrator` in your user folder, and adds shortcuts. Run `install.ps1` again after changing the code.
+
+```powershell
+git clone https://github.com/GFreire191/MicAI-Orchestrator.git
+cd MicAI-Orchestrator
+powershell -ExecutionPolicy Bypass -File .\install.ps1
+```
+
 ### Run the tests
 
-After installing, run these from the `MicAI-Orchestrator` folder:
+Run these from the `MicAI-Orchestrator` folder:
 
 ```powershell
 & "$HOME\.micai-orchestrator\venv\Scripts\python.exe" tests\test_logic.py

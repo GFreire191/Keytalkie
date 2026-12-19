@@ -11,6 +11,7 @@ from tkinter import ttk
 
 import audio
 import keys
+import languages
 import sessions
 import win
 
@@ -254,13 +255,15 @@ class SettingsWindow:
             mic=None if self.mic.get() == default else self.mic.get()))
         self.mic.pack(anchor="w")
 
-        self._heading(f, "Language")
-        self.language = tk.StringVar(value=s["language"])
+        self._heading(f, "Languages I speak")
         line = ttk.Frame(f)
-        line.pack(anchor="w")
-        for value, text in (("??", "English and Portuguese"), ("en", "Only English"), ("pt", "Only Portuguese")):
-            ttk.Radiobutton(line, text=text, value=value, variable=self.language,
-                            command=lambda: self.save(language=self.language.get())).pack(side="left", padx=(0, 16))
+        line.pack(fill="x")
+        self.spoken = ttk.Label(line, font=BOLD, wraplength=480)
+        self.spoken.pack(side="left")
+        ttk.Button(line, text="Change…", command=lambda: ChooseLanguages(self)).pack(side="right")
+        self.show_languages()
+        ttk.Label(f, foreground=GREY, text=(
+            "With more than one, it picks the language each time you dictate.")).pack(anchor="w", pady=(2, 0))
 
         self._heading(f, "Text")
         self._check(f, 'Remove "um", "uh" and repeated words', "remove_fillers")
@@ -274,6 +277,9 @@ class SettingsWindow:
         tk.Text(f, width=62, height=4, font=("Segoe UI", 10), wrap="word", relief="solid", borderwidth=1).pack(anchor="w")
         ttk.Label(f, text="Click in the box, then use your first shortcut. Press Esc to cancel a dictation.",
                   foreground=GREY).pack(anchor="w", pady=(4, 0))
+
+    def show_languages(self):
+        self.spoken.config(text=languages.describe(self.app.settings["languages"]))
 
     def _check(self, parent, text, key):
         var = tk.BooleanVar(value=self.app.settings[key])
@@ -401,6 +407,58 @@ class AddSessions(Dialog):
             else:
                 self.finish([{"kind": "session", **session}])
         threading.Thread(target=look, daemon=True).start()
+
+
+class ChooseLanguages(Dialog):
+    def __init__(self, parent):
+        self.chosen = set(parent.app.settings["languages"])
+        self.codes = []
+        super().__init__(parent, "Languages I speak")
+
+    def build(self, f):
+        ttk.Label(f, text="Click each language you want to dictate in.").pack(anchor="w")
+        self.query = tk.StringVar()
+        ttk.Entry(f, textvariable=self.query, width=44).pack(fill="x", pady=8)
+        self.query.trace_add("write", lambda *_: self.fill())
+        area = ttk.Frame(f)
+        area.pack()
+        self.listbox = tk.Listbox(area, width=46, height=14, selectmode="multiple", font=("Segoe UI", 9),
+                                  activestyle="none", exportselection=False)
+        bar = ttk.Scrollbar(area, command=self.listbox.yview)
+        self.listbox.configure(yscrollcommand=bar.set)
+        self.listbox.pack(side="left")
+        bar.pack(side="right", fill="y")
+        self.listbox.bind("<<ListboxSelect>>", lambda _e: self.pick())
+        self.note = ttk.Label(f, foreground=GREY, wraplength=330)
+        self.note.pack(anchor="w", pady=(6, 0))
+        ttk.Button(f, text="Done", command=self.done).pack(anchor="e", pady=(10, 0))
+        self.fill()
+
+    def fill(self):
+        """The languages matching the search, chosen ones first."""
+        query = self.query.get().lower().strip()
+        self.codes = sorted((c for c, name in languages.NAMES.items() if query in name.lower()),
+                            key=lambda c: (c not in self.chosen, languages.NAMES[c]))
+        self.listbox.delete(0, "end")
+        for i, code in enumerate(self.codes):
+            self.listbox.insert("end", languages.NAMES[code])
+            if code in self.chosen:
+                self.listbox.selection_set(i)
+        self.show()
+
+    def pick(self):
+        shown = {self.codes[i] for i in self.listbox.curselection()}
+        self.chosen = (self.chosen - set(self.codes)) | shown
+        self.show()
+
+    def show(self):
+        self.note.config(text=languages.describe(self.chosen) if self.chosen else "Choose at least one.")
+
+    def done(self):
+        if self.chosen:
+            self.window.destroy()
+            self.parent.save(languages=sorted(self.chosen))
+            self.parent.show_languages()
 
 
 class AddNew(Dialog):
