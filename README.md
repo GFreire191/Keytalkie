@@ -38,8 +38,8 @@ It also works with the Claude desktop app. Each Claude Code session can have its
 2. Download the code and run the installer. The first time, it downloads about 1.7 GB, mostly the speech model.
 
    ```powershell
-   git clone https://github.com/GFreire191/hold-to-talk.git
-   cd hold-to-talk
+   git clone https://github.com/GFreire191/MicAI-Orchestrator.git
+   cd MicAI-Orchestrator
    powershell -ExecutionPolicy Bypass -File .\install.ps1
    ```
 
@@ -97,7 +97,7 @@ The first dictation after the model has unloaded takes about 5 seconds longer, b
 
 ### Run the tests
 
-After installing, run these from the `hold-to-talk` folder:
+After installing, run these from the `MicAI-Orchestrator` folder:
 
 ```powershell
 & "$HOME\.hold-to-talk\venv\Scripts\python.exe" tests\test_logic.py
