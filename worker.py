@@ -18,7 +18,7 @@ RATE = 16000
 MAX_CHUNK_S = 28  # Whisper hears at most 30 seconds at a time
 MIN_CHUNK_S = 15
 LANGUAGES = ("en", "pt")
-MODEL = Path.home() / ".hold-to-talk" / "whisper"
+MODEL = Path.home() / ".micai-orchestrator" / "whisper"
 PHANTOMS = {"you", "thank you", "thanks for watching", "thank you for watching", "bye", "obrigado",
             "obrigada", "tchau", "legendas pela comunidade amara org"}
 

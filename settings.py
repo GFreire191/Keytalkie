@@ -16,11 +16,11 @@ import win
 
 HERE = Path(__file__).resolve().parent
 RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
-APP = "Hold to Talk"
+APP = "MicAI-Orchestrator"
 BOLD = ("Segoe UI Semibold", 9)
 GREY = "#666"
 FIXED = (("dictate", "Type where my cursor is"), ("claude", "Type into the Claude session showing"))
-log = logging.getLogger("hold-to-talk")
+log = logging.getLogger("micai-orchestrator")
 
 
 def short(text, limit):

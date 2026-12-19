@@ -1,4 +1,4 @@
-"""Hold to Talk: hold a shortcut, speak, and the words appear where your cursor is."""
+"""MicAI-Orchestrator: hold a shortcut, speak, and the words appear where your cursor is."""
 import ctypes
 import json
 import logging
@@ -26,9 +26,9 @@ import win
 from settings import SettingsWindow
 
 HERE = Path(__file__).resolve().parent
-HOME = Path.home() / ".hold-to-talk"
+HOME = Path.home() / ".micai-orchestrator"
 SETTINGS = HOME / "settings.json"
-APP = "Hold to Talk"
+APP = "MicAI-Orchestrator"
 DEFAULTS = {
     "dictate": [0xA2, 0x5B],   # Left Ctrl + Left Win
     "claude": [0xA4, 0x5B],    # Left Alt + Left Win
@@ -44,7 +44,7 @@ DEFAULTS = {
     "idle_minutes": 5,
     "corrections": {"cloud code": "Claude Code"},
 }
-log = logging.getLogger("hold-to-talk")  # never logs what you say
+log = logging.getLogger("micai-orchestrator")  # never logs what you say
 
 
 def load_settings():
@@ -460,7 +460,7 @@ class App:
         d.rounded_rectangle((25, 12, 39, 37), 7, fill="white")
         d.arc((18, 20, 46, 46), 0, 180, fill="white", width=4)
         d.line((32, 46, 32, 53), fill="white", width=4)
-        self.tray = pystray.Icon("hold-to-talk", image, APP, pystray.Menu(
+        self.tray = pystray.Icon("micai-orchestrator", image, APP, pystray.Menu(
             pystray.MenuItem("Settings", lambda: self.on_ui(self.open_settings), default=True),
             pystray.MenuItem("Copy last dictation", lambda: self.on_ui(self.copy_last)),
             pystray.MenuItem("Quit", lambda: self.on_ui(self.quit))))
@@ -500,7 +500,7 @@ def main():
     logging.basicConfig(level=logging.INFO, handlers=[handler], format="%(asctime)s %(levelname)s %(message)s")
     k32 = win.kernel32
     k32.CreateEventW.restype = ctypes.c_void_p
-    event = ctypes.c_void_p(k32.CreateEventW(None, False, False, "HoldToTalkShowSettings"))
+    event = ctypes.c_void_p(k32.CreateEventW(None, False, False, "MicAIOrchestratorShowSettings"))
     if ctypes.get_last_error() == 183:  # already running: ask that one to open Settings
         k32.SetEvent(event)
         return

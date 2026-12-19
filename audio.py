@@ -18,7 +18,7 @@ RATE = 16000
 CAPTURE_RATE = 48000
 MAX_SECONDS = 600
 DEVICES = r"SOFTWARE\Microsoft\Windows\CurrentVersion\MMDevices\Audio\Capture"
-log = logging.getLogger("hold-to-talk")
+log = logging.getLogger("micai-orchestrator")
 
 
 def _wasapi():

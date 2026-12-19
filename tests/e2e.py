@@ -32,7 +32,7 @@ CAP = [False]
 try: ctypes.windll.shcore.SetProcessDpiAwareness(2)
 except Exception: pass
 a = A.App(show_settings=False); res = []
-box = tk.Toplevel(a.root); box.title("Hold to Talk test"); box.geometry("700x160+200+200"); T = tk.Text(box, font=("Segoe UI", 11), wrap="word"); T.pack()
+box = tk.Toplevel(a.root); box.title("MicAI-Orchestrator test"); box.geometry("700x160+200+200"); T = tk.Text(box, font=("Segoe UI", 11), wrap="word"); T.pack()
 real_type = win.type_text
 def guarded(text):
     if win.user32.GetForegroundWindow() != H[0]: res.append("SKIPPED typing: test window not in front"); return True

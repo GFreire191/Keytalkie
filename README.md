@@ -1,4 +1,4 @@
-# Hold to Talk
+# MicAI-Orchestrator
 
 Dictation for Windows that runs entirely on your PC. Hold a key, speak, and let go: your words are typed wherever your cursor is, terminals included.
 
@@ -43,7 +43,7 @@ It also works with the Claude desktop app. Each Claude Code session can have its
    powershell -ExecutionPolicy Bypass -File .\install.ps1
    ```
 
-3. Open **Hold to Talk** from your desktop or the Start menu.
+3. Open **MicAI-Orchestrator** from your desktop or the Start menu.
 
 To start it when you sign in, tick **Start with Windows** on the General tab in Settings.
 
@@ -63,7 +63,7 @@ The first dictation after the model has unloaded takes about 5 seconds longer, b
 ## Privacy
 
 - **Your voice stays on your PC.** Once installed, the app doesn't send audio or text anywhere itself. Words typed into Claude or another app are handled by that app as usual.
-- **Nothing you say is saved.** The log, `.hold-to-talk\log.txt` in your user folder, holds only times and errors. Your last dictation is kept in memory until you quit, so you can copy it.
+- **Nothing you say is saved.** The log, `.micai-orchestrator\log.txt` in your user folder, holds only times and errors. Your last dictation is kept in memory until you quit, so you can copy it.
 - **The microphone** captures sound only while you're dictating.
 - **Your keyboard:** to notice your shortcuts in any app, it has to see every key press. It doesn't record them. The code is in [keys.py](keys.py) and [win.py](win.py).
 - **Claude's files:** to list your sessions, it reads their names, folders and dates from the Claude app's files on your PC. It never changes them.
@@ -81,7 +81,7 @@ The first dictation after the model has unloaded takes about 5 seconds longer, b
 
 **Update:** quit the app, run `git pull`, then run `install.ps1` again. Your settings are kept.
 
-**Remove:** untick **Start with Windows**, quit the app, then delete the `.hold-to-talk` folder in your user folder and the two **Hold to Talk** shortcuts, on your desktop and in the Start menu.
+**Remove:** untick **Start with Windows**, quit the app, then delete the `.micai-orchestrator` folder in your user folder and the two **MicAI-Orchestrator** shortcuts, on your desktop and in the Start menu.
 
 ## How it works
 
@@ -100,15 +100,15 @@ The first dictation after the model has unloaded takes about 5 seconds longer, b
 After installing, run these from the `MicAI-Orchestrator` folder:
 
 ```powershell
-& "$HOME\.hold-to-talk\venv\Scripts\python.exe" tests\test_logic.py
+& "$HOME\.micai-orchestrator\venv\Scripts\python.exe" tests\test_logic.py
 ```
 
-`tests\e2e.py` tests the whole app by pressing real keys and typing into a test window, so quit Hold to Talk and leave the PC alone while it runs. It needs `psutil`, and a clip that you make first with `tests\make_clip.ps1`:
+`tests\e2e.py` tests the whole app by pressing real keys and typing into a test window, so quit MicAI-Orchestrator and leave the PC alone while it runs. It needs `psutil`, and a clip that you make first with `tests\make_clip.ps1`:
 
 ```powershell
-uv pip install --python "$HOME\.hold-to-talk\venv\Scripts\python.exe" psutil
+uv pip install --python "$HOME\.micai-orchestrator\venv\Scripts\python.exe" psutil
 powershell -ExecutionPolicy Bypass -File tests\make_clip.ps1
-& "$HOME\.hold-to-talk\venv\Scripts\python.exe" tests\e2e.py .
+& "$HOME\.micai-orchestrator\venv\Scripts\python.exe" tests\e2e.py .
 ```
 
 ## Credits

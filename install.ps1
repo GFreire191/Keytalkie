@@ -1,11 +1,11 @@
-# Installs Hold to Talk into .hold-to-talk in your user folder. Run it again to update.
+# Installs MicAI-Orchestrator into .micai-orchestrator in your user folder. Run it again to update.
 # Downloads about 1.7 GB the first time, mostly the speech model.
 param([switch]$NoShortcuts)
 $ErrorActionPreference = 'Stop'
 if (-not (Get-Command uv -ErrorAction SilentlyContinue)) {
-    throw 'Hold to Talk needs uv. Install it with "winget install astral-sh.uv", open a new PowerShell window, and run this again.'
+    throw 'MicAI-Orchestrator needs uv. Install it with "winget install astral-sh.uv", open a new PowerShell window, and run this again.'
 }
-$root = Join-Path $HOME '.hold-to-talk'
+$root = Join-Path $HOME '.micai-orchestrator'
 $app = Join-Path $root 'app'
 $py = Join-Path $root 'venv\Scripts\python.exe'
 New-Item -ItemType Directory -Force $app | Out-Null
@@ -17,7 +17,7 @@ if (-not (Test-Path $py)) {
     if ($LASTEXITCODE) { throw 'Setting up Python failed.' }
 }
 uv pip install --python $py -r (Join-Path $app 'requirements.txt')
-if ($LASTEXITCODE) { throw 'Installing the Python packages failed. If Hold to Talk is running, quit it and try again.' }
+if ($LASTEXITCODE) { throw 'Installing the Python packages failed. If MicAI-Orchestrator is running, quit it and try again.' }
 $model = Join-Path $root 'whisper'
 $files = @{
     'onnx/encoder_model_fp16.onnx' = 1274342603; 'onnx/decoder_model_merged_fp16.onnx' = 344227339
@@ -36,7 +36,7 @@ foreach ($f in $files.Keys) {
 if ($NoShortcuts) { return }
 $shell = New-Object -ComObject WScript.Shell
 foreach ($folder in [Environment]::GetFolderPath('Programs'), [Environment]::GetFolderPath('Desktop')) {
-    $link = $shell.CreateShortcut((Join-Path $folder 'Hold to Talk.lnk'))
+    $link = $shell.CreateShortcut((Join-Path $folder 'MicAI-Orchestrator.lnk'))
     $link.TargetPath = Join-Path $root 'venv\Scripts\pythonw.exe'
     $link.Arguments = '"' + (Join-Path $app 'app.py') + '"'
     $link.WorkingDirectory = $app
@@ -44,4 +44,4 @@ foreach ($folder in [Environment]::GetFolderPath('Programs'), [Environment]::Get
     $link.Description = 'Dictate anywhere'
     $link.Save()
 }
-Write-Output 'Installed. Open "Hold to Talk" from your desktop or the Start menu.'
+Write-Output 'Installed. Open "MicAI-Orchestrator" from your desktop or the Start menu.'
