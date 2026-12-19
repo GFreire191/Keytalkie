@@ -117,3 +117,7 @@ powershell -ExecutionPolicy Bypass -File tests\make_clip.ps1
 - Speech runtime: [onnx-asr](https://github.com/istupakov/onnx-asr) and [ONNX Runtime](https://onnxruntime.ai/)
 
 This is an independent project. It isn't made or endorsed by Anthropic or OpenAI.
+
+## Licence
+
+[MIT](LICENSE). The speech model and the packages it uses have their own licences.
