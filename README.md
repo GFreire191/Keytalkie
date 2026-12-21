@@ -13,13 +13,13 @@ It's free, and your voice is turned into text on your own PC.
 - **Any key you like.** Use a single key, a combination or a mouse side button.
 - **Hold, click, or both.** Hold the key while you speak, or click once to start and again to stop.
 - **Works with Claude, Codex and Cursor.** A key for each app types into the chat you can see there, even if you've switched to another window.
-- **A shortcut for each Claude session or Codex chat.** Add as many as you want. The indicator shows which one your words are going to.
+- **A shortcut for each Claude session or Codex chat.** Settings lists every chat under its app and project, each with a **Give it a key** button, so making a shortcut is one click and a key press. Each app folds away, and a search box finds any chat. The indicator shows which one your words are going to.
 - **Shortcuts for new chats.** Start a Claude session in any project or environment in Claude's sidebar, a Codex chat in any of your Codex projects, or a new Cursor chat, with your words already typed in. You press Enter to send.
 - **100 languages.** Choose the ones you speak, and it picks between them each time you dictate.
 - **Tidier text.** It removes "um", "uh" and repeated words, and applies your own corrections for names it mishears.
 - **Memory back when idle.** The speech model unloads after a quiet spell that you choose.
 
-![The Settings window, with shortcuts for two sessions, a new session and a new chat](docs/settings.png)
+![The Settings window: Claude unfolded, its sessions grouped by project, some with keys and the rest offering Give it a key](docs/settings.png)
 
 ## What you need
 
@@ -46,7 +46,7 @@ The installer is built by [GitHub Actions](.github/workflows/build.yml) from the
 | Type into the Claude session showing | Left Alt + Left Win | Types into the session you can see in Claude, and returns to it if you switch away while speaking |
 | Type into the Codex chat showing | You choose | The same, for Codex |
 | Type into the Cursor chat showing | You choose | The same, for Cursor |
-| Your chat shortcuts | You choose | Each opens its own Claude session or Codex chat, or starts a new one, and types there |
+| Your chat shortcuts | You choose | Each opens its own Claude session or Codex chat, or starts a new one, and types there. Make one with **Give it a key** next to any chat or project in Settings |
 | Cancel | Esc | Types nothing |
 
 Closing Settings doesn't stop the app. Click the orange microphone near the clock to open Settings again, or right-click it for **Copy last dictation** and **Quit**.
