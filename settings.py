@@ -1,8 +1,8 @@
 """The Settings window. Changes are saved as you make them."""
 import logging
-import os
 import sys
 import threading
+import time
 import tkinter as tk
 import uuid
 import winreg
@@ -26,6 +26,82 @@ log = logging.getLogger("keytalkie")
 
 def short(text, limit):
     return text if len(text) <= limit else text[:limit - 1].rstrip() + "…"
+
+
+GONE = "Archived or deleted"
+SAVED = "Your shortcuts"  # where saved ones wait while the chat lists load
+SHOW = 5  # chats listed per project before "Show more"
+
+
+def when(ms, now=None):
+    """How long ago, in a few words."""
+    if not ms:
+        return ""
+    days = int(((now or time.time()) - ms / 1000) // 86400)
+    if days < 1:
+        return "today"
+    if days < 2:
+        return "yesterday"
+    if days < 14:
+        return f"{days} days ago"
+    return f"{days // 7} weeks ago" if days < 60 else f"{days // 30} months ago"
+
+
+def organise(app, targets, sessions, projects, query="", gone=GONE):
+    """One app's part of the Shortcuts list, grouped by project.
+
+    Returns [{"name", "rows"}]. Each row is {"title", "note", "new", "target", "make"}: the shortcut
+    it has, if any, and the settings for making one. New-chat rows come first in each project, then
+    the chats that have keys, then the rest, most recent first.
+    """
+    mine = [t for t in targets if apps.get(t.get("app")).key == app.key]
+    by_url = {t.get("url"): t for t in mine if t["kind"] == "session"}
+    by_new = {(t.get("where"), t.get("project")): t for t in mine if t["kind"] == "new"}
+    groups = {}
+
+    def put(name, row, used=0):
+        group = groups.setdefault(name, {"name": name, "rows": [], "used": 0})
+        group["rows"].append(row)
+        group["used"] = max(group["used"], used)
+
+    offered = set()
+    for opt, title, extra in app.new_choices(projects):
+        offered.add((opt["where"], opt.get("project")))
+        put(app.new_group(opt), {"title": title, "note": extra, "new": True,
+                                 "target": by_new.get((opt["where"], opt.get("project"))),
+                                 "make": {"kind": "new", "app": app.key, **opt, "title": title}})
+    for key, t in by_new.items():
+        if key not in offered:
+            put(app.new_group(t), {"title": t["title"], "note": "", "new": True, "target": t, "make": None})
+    names = app.group_names(sessions)
+    for s in sessions:
+        put(names[s["url"]], {"title": s["title"], "note": when(s["used"]), "new": False,
+                              "target": by_url.get(s["url"]),
+                              "make": {"kind": "session", "app": app.key, "url": s["url"], "title": s["title"]}},
+            s["used"])
+    known = {s["url"] for s in sessions}
+    for url, t in by_url.items():
+        if url not in known:
+            put(gone, {"title": t["title"], "note": "", "new": False, "target": t, "make": None})
+
+    words = query.lower().split()
+    result = []
+    for g in groups.values():
+        rows = [r for r in g["rows"] if all(w in f"{g['name']} {r['title']}".lower() for w in words)]
+        rows.sort(key=lambda r: (not r["new"], not (r["target"] and r["target"]["keys"])))  # stable: keeps recency
+        if rows:
+            result.append({**g, "rows": rows})
+    result.sort(key=lambda g: (g["name"] in (GONE, SAVED), g["name"] == apps.NO_PROJECT, -g["used"], g["name"].lower()))
+    return [{"name": g["name"], "rows": g["rows"]} for g in result]
+
+
+def fold(rows, limit):
+    """The rows to list, and how many more are hidden: new-chat rows and ones with keys always show."""
+    if limit is None:
+        return rows, 0
+    always = [r for r in rows if r["new"] or r["target"]]
+    rest = [r for r in rows if not (r["new"] or r["target"])]
+    return always + rest[:limit], max(0, len(rest) - limit)
 
 
 def set_autostart(on):
@@ -52,7 +128,8 @@ class SettingsWindow:
     def __init__(self, app):
         self.app = app
         self.capturing = None
-        self.sessions = []
+        self.sessions, self.projects, self.loaded = [], {}, False
+        self.open, self.more = {"claude"}, set()  # apps unfolded, and projects showing all their chats
         self.key_labels, self.buttons = {}, {}
         w = self.window = tk.Toplevel(app.root)
         w.title(APP)
@@ -82,35 +159,36 @@ class SettingsWindow:
     # --- Shortcuts tab ------------------------------------------------------
     def _shortcuts(self, f):
         self._heading(f, "Shortcuts", first=True)
-        fixed = ttk.Frame(f)
-        fixed.pack(fill="x")
-        fixed.columnconfigure(0, weight=1)
-        for row, (name, text) in enumerate(FIXED):
-            ttk.Label(fixed, text=text).grid(row=row, column=0, sticky="w", pady=3)
-            self._key_cells(fixed, row, name)
+        top = ttk.Frame(f)
+        top.pack(fill="x")
+        top.columnconfigure(0, weight=1)
+        ttk.Label(top, text="Type where my cursor is, in any app").grid(row=0, column=0, sticky="w", pady=3)
+        self._key_cells(top, 0, "dictate")
 
-        self._heading(f, "Your chat shortcuts")
+        ttk.Style(self.window).configure("Fold.TButton", font=("Segoe UI Symbol", 9), padding=(0, 2))
+        self._heading(f, "Chat apps")
+        line = ttk.Frame(f)
+        line.pack(fill="x", pady=(0, 6))
+        ttk.Label(line, text="Find").pack(side="left")
+        self.query = tk.StringVar()
+        ttk.Entry(line, textvariable=self.query, width=40).pack(side="left", padx=6)
+        self.query.trace_add("write", lambda *_: self.show_targets())
+        ttk.Button(line, text="Give the chat showing a key", command=self.add_showing).pack(side="right")
         box = tk.Frame(f, highlightthickness=1, highlightbackground="#bbb")
         box.pack(fill="x")
-        self.canvas = tk.Canvas(box, width=600, height=170, highlightthickness=0)
+        self.canvas = tk.Canvas(box, width=660, height=330, highlightthickness=0)
         bar = ttk.Scrollbar(box, command=self.canvas.yview)
         self.canvas.configure(yscrollcommand=bar.set)
         self.canvas.pack(side="left", fill="both", expand=True)
         bar.pack(side="right", fill="y")
-        self.list = ttk.Frame(self.canvas, padding=(10, 6))
-        self.list.columnconfigure(0, weight=1)
+        self.list = ttk.Frame(self.canvas, padding=(8, 4))
         inner = self.canvas.create_window(0, 0, window=self.list, anchor="nw")
         self.list.bind("<Configure>", lambda _e: self.canvas.configure(scrollregion=self.canvas.bbox("all")))
         self.canvas.bind("<Configure>", lambda e: self.canvas.itemconfigure(inner, width=e.width))
         self.window.bind("<MouseWheel>", self._wheel)
+        self.message = ttk.Label(f, text="", foreground="#b3261e", wraplength=660)
+        self.message.pack(anchor="w", pady=(6, 0))
 
-        line = ttk.Frame(f)
-        line.pack(fill="x", pady=(8, 0))
-        ttk.Button(line, text="Add chats and sessions…", command=lambda: AddSessions(self)).pack(side="left")
-        ttk.Button(line, text="Add shortcuts that start something new…",
-                   command=lambda: AddNew(self)).pack(side="left", padx=8)
-        self.message = ttk.Label(f, text="", foreground="#b3261e", wraplength=600)
-        self.message.pack(anchor="w", pady=(8, 0))
         self._heading(f, "How they work")
         self.mode = tk.StringVar(value=self.app.settings["mode"])
         for value, text in (("hold", "Hold the keys while I speak"), ("toggle", "Press once to start, again to stop"),
@@ -123,52 +201,117 @@ class SettingsWindow:
         if self.list.winfo_height() > self.canvas.winfo_height() and self.tabs.index("current") == 0:
             self.canvas.yview_scroll(-1 if event.delta > 0 else 1, "units")
 
-    def _key_cells(self, parent, row, name):
-        self.key_labels[name] = ttk.Label(parent, text=keys.describe(self.combo(name)), width=25, font=BOLD)
-        self.key_labels[name].grid(row=row, column=1, sticky="w", padx=8)
+    def _key_cells(self, parent, row, name, column=1):
+        self.key_labels[name] = ttk.Label(parent, text=keys.describe(self.combo(name)), font=BOLD)
+        self.key_labels[name].grid(row=row, column=column, sticky="w", padx=8)
         self.buttons[name] = ttk.Button(parent, text="Change", width=8, command=lambda: self.capture(name))
-        self.buttons[name].grid(row=row, column=2, sticky="e")
+        self.buttons[name].grid(row=row, column=column + 1, sticky="e")
+
+    def toggle(self, app_key):
+        self.open ^= {app_key}
+        self.show_targets()
 
     def show_targets(self):
+        """Rebuild the list: one section per app, folded or open, its projects and chats inside."""
+        where = self.canvas.yview()[0]
         for child in self.list.winfo_children():
             child.destroy()
+        query = self.query.get().strip()
         targets = self.app.settings["targets"]
-        if not targets:
-            ttk.Label(self.list, foreground=GREY, wraplength=540, text=(
-                "None yet. Give any Claude session or Codex chat its own key, or make a key "
-                "that starts a new one in one of your projects.")).grid(sticky="w", pady=8)
-        for row, t in enumerate(targets):
-            cell = ttk.Frame(self.list)
-            cell.grid(row=row, column=0, sticky="w", pady=3)
-            ttk.Label(cell, text=short(t["title"], 42)).pack(anchor="w")
-            ttk.Label(cell, text=self._detail(t), foreground=GREY, font=("Segoe UI", 8)).pack(anchor="w")
-            self._key_cells(self.list, row, t["id"])
-            ttk.Button(self.list, text="Remove", width=8, command=lambda i=t["id"]: self.remove(i)).grid(
-                row=row, column=3, padx=(4, 0))
+        for n, app in enumerate(apps.APPS.values()):
+            groups = organise(app, targets, [s for s in self.sessions if s["app"] == app.key],
+                              self.projects.get(app.key, []), query, gone=GONE if self.loaded else SAVED)
+            if query and not groups:
+                continue
+            is_open = bool(query) or app.key in self.open
+            if n:
+                ttk.Separator(self.list).pack(fill="x", pady=4)
+            head = ttk.Frame(self.list)
+            head.pack(fill="x")
+            head.columnconfigure(2, weight=1)
+            fold_button = ttk.Button(head, text="\u25bc" if is_open else "\u25b6", width=3, style="Fold.TButton",
+                                     command=lambda k=app.key: self.toggle(k))
+            fold_button.grid(row=0, column=0, padx=(0, 6), pady=4)
+            name = ttk.Label(head, text=app.name, font=("Segoe UI Semibold", 11), cursor="hand2")
+            name.grid(row=0, column=1, sticky="w")
+            mine = [t for t in targets if apps.get(t.get("app")).key == app.key and t["keys"]]
+            summary = ttk.Label(head, foreground=GREY, cursor="hand2",
+                                text=f"  {len(mine)} shortcut{'' if len(mine) == 1 else 's'}")
+            summary.grid(row=0, column=2, sticky="w")
+            for label in (name, summary):
+                label.bind("<Button-1>", lambda _e, k=app.key: self.toggle(k))
+            ttk.Label(head, text=f"The {app.noun} showing:", foreground=GREY).grid(row=0, column=3, sticky="e")
+            self._key_cells(head, 0, app.key, column=4)
+            if is_open:
+                self._app_body(app, groups, query)
+        self.list.update_idletasks()
+        self.canvas.configure(scrollregion=self.canvas.bbox("all"))
+        self.canvas.yview_moveto(where)
 
-    def _detail(self, target):
-        app = apps.get(target.get("app"))
-        if target["kind"] == "new":
-            return f"{app.name}: starts something new"
-        kind = f"{app.name} {app.noun}"
-        known = next((s for s in self.sessions if s["url"] == target["url"]), None)
-        if known:
-            return short(f"{kind} in {os.path.basename(known['folder'])}", 52) if known["folder"] else kind
-        mine = any(s["app"] == app.key for s in self.sessions)
-        return f"{kind}, archived or deleted" if mine else kind
+    def _app_body(self, app, groups, query):
+        body = ttk.Frame(self.list, padding=(34, 0, 0, 6))
+        body.pack(fill="x")
+        body.columnconfigure(0, weight=1)
+        row = 0
+        if not app.keys_per_chat and not query:
+            ttk.Label(body, foreground=GREY, wraplength=560, text=(
+                f"{app.name} doesn't let other apps open a chosen {app.noun}, so its {app.noun}s can't each have "
+                f"a key. The key above types into whichever {app.noun} is showing.")).grid(
+                row=row, column=0, columnspan=5, sticky="w", pady=(2, 4))
+            row += 1
+        if not groups:
+            text = (f"Nothing from {app.name} found on this PC." if self.loaded
+                    else f"Looking for your {app.name} {app.noun}s…")
+            ttk.Label(body, text=text, foreground=GREY).grid(row=row, column=0, sticky="w", pady=4)
+            return
+        for group in groups:
+            ttk.Label(body, text=group["name"], font=("Segoe UI Semibold", 9), foreground="#444").grid(
+                row=row, column=0, columnspan=5, sticky="w", pady=(8, 1))
+            row += 1
+            folded = (app.key, group["name"])
+            shown, hidden = fold(group["rows"], SHOW if folded not in self.more and not query else None)
+            for r in shown:
+                self._row(body, row, r)
+                row += 1
+            if hidden:
+                ttk.Button(body, text=f"Show {hidden} more", style="Toolbutton",
+                           command=lambda k=folded: (self.more.add(k), self.show_targets())).grid(
+                    row=row, column=0, sticky="w")
+                row += 1
+
+    def _row(self, body, row, r):
+        target = r["target"]
+        title = ("+ " if r["new"] else "") + short(r["title"], 52)
+        ttk.Label(body, text=title, foreground="#1b6e3a" if r["new"] else "").grid(row=row, column=0, sticky="w", pady=1)
+        ttk.Label(body, text=r["note"], foreground=GREY, font=("Segoe UI", 8)).grid(row=row, column=1, sticky="e", padx=6)
+        if target:
+            self._key_cells(body, row, target["id"], column=2)
+            ttk.Button(body, text="Remove", width=8, command=lambda i=target["id"]: self.remove(i)).grid(
+                row=row, column=4, padx=(4, 0))
+        elif r["make"]:
+            ttk.Button(body, text="Give it a key", command=lambda m=r["make"]: self.give(m)).grid(
+                row=row, column=2, columnspan=3, sticky="e")
 
     def _load_sessions(self):
         try:
+            import comtypes
+            comtypes.CoInitializeEx(0)
             found = apps.all_sessions()
         except Exception:
             log.exception("listing sessions")
             found = []
-        self.app.on_ui(self._got_sessions, found)
+        projects = {}
+        for app in apps.APPS.values():
+            try:
+                projects[app.key] = app.projects()
+            except Exception:
+                log.exception("reading %s's projects", app.name)
+        self.app.on_ui(self._got_sessions, found, projects)
 
-    def _got_sessions(self, found):
+    def _got_sessions(self, found, projects):
         if not self.window.winfo_exists():
             return
-        self.sessions = found
+        self.sessions, self.projects, self.loaded = found, projects, True
         titles = {s["url"]: s["title"] for s in found}
         fresh = [{**t, "title": titles.get(t.get("url"), t["title"])} for t in self.app.settings["targets"]]
         if fresh != self.app.settings["targets"]:  # a session was renamed
@@ -176,25 +319,47 @@ class SettingsWindow:
         if not self.capturing:
             self.show_targets()
 
-    def add(self, new):
-        """Add shortcuts; with a single one, go straight to choosing its keys."""
-        new = [{"id": uuid.uuid4().hex[:8], "keys": [], **t} for t in new]
+    def give(self, make):
+        """Make a shortcut for a chat or project, and go straight to choosing its keys."""
+        new = {"id": uuid.uuid4().hex[:8], "keys": [], **make}
         self.stop_capture()
-        self.save(targets=[*self.app.settings["targets"], *new])
+        self.save(targets=[*self.app.settings["targets"], new])
         self.show_targets()
-        self.window.update_idletasks()
-        self.canvas.yview_moveto(1)
-        self.window.lift()
-        self.window.focus_force()
-        if len(new) == 1:
-            self.capture(new[0]["id"])
-        elif new:
-            self.message.config(text="Now click Change next to each one to give it a shortcut.")
+        self.capture(new["id"])
 
     def remove(self, target_id):
         self.stop_capture()
         self.save(targets=[t for t in self.app.settings["targets"] if t["id"] != target_id])
         self.show_targets()
+
+    def add_showing(self):
+        def look():
+            try:
+                import comtypes
+                comtypes.CoInitializeEx(0)
+                app, session = apps.showing_now()
+            except Exception:
+                log.exception("reading the session showing")
+                app, session = None, None
+            self.app.on_ui(done, app, session)
+
+        def done(app, session):
+            if not self.window.winfo_exists():
+                return
+            if not app or not app.can_reopen(session):
+                self.message.config(text=(
+                    f"{app.name} doesn't let other apps open a chosen {app.noun}. Use its key for the {app.noun} showing."
+                    if app and not app.keys_per_chat else
+                    "Open the chat or session you want in Claude or Codex, then click this again."))
+                return
+            have = next((t for t in self.app.settings["targets"] if t.get("url") == session["url"]), None)
+            self.open.add(app.key)
+            if have and have["keys"]:
+                self.message.config(text=f"“{short(session['title'], 50)}” already has {keys.describe(have['keys'])}.")
+                self.show_targets()
+            else:
+                self.give({"kind": "session", "app": app.key, **session})
+        threading.Thread(target=look, daemon=True).start()
 
     # --- choosing keys ------------------------------------------------------
     def combo(self, name):
@@ -224,7 +389,12 @@ class SettingsWindow:
         name, self.capturing = self.capturing, None
         self.app.matcher.end_capture()
         self.app.apply_settings()
-        if name and name in self.app.bindings() and self.key_labels[name].winfo_exists():
+        targets = self.app.settings["targets"]
+        if any(t["id"] == name and not t["keys"] for t in targets):
+            # Given a key and then cancelled: it goes back to offering "Give it a key".
+            self.save(targets=[t for t in targets if t["id"] != name])
+            self.show_targets()
+        elif name and name in self.app.bindings() and self.key_labels[name].winfo_exists():
             self.key_labels[name].config(text=keys.describe(self.combo(name)))
             self.buttons[name].config(text="Change")
 
@@ -341,84 +511,6 @@ class Dialog:
         w.grab_set()
         w.focus_force()
 
-    def finish(self, new):
-        self.window.destroy()
-        if new:
-            self.parent.add(new)
-
-
-class AddSessions(Dialog):
-    def __init__(self, parent):
-        super().__init__(parent, "Add chats and sessions")
-
-    def build(self, f):
-        ttk.Label(f, text="Pick one or more. Hold Ctrl to pick several.").pack(anchor="w")
-        self.query = tk.StringVar()
-        self.entry = ttk.Entry(f, textvariable=self.query, width=70)
-        self.entry.pack(fill="x", pady=8)
-        self.query.trace_add("write", lambda *_: self.fill())
-        area = ttk.Frame(f)
-        area.pack()
-        self.listbox = tk.Listbox(area, width=76, height=14, selectmode="extended", font=("Segoe UI", 9),
-                                  activestyle="none", exportselection=False)
-        bar = ttk.Scrollbar(area, command=self.listbox.yview)
-        self.listbox.configure(yscrollcommand=bar.set)
-        self.listbox.pack(side="left")
-        bar.pack(side="right", fill="y")
-        self.listbox.bind("<Double-Button-1>", lambda _e: self.add())
-        self.note = ttk.Label(f, foreground=GREY)
-        self.note.pack(anchor="w", pady=(6, 0))
-        line = ttk.Frame(f)
-        line.pack(fill="x", pady=(10, 0))
-        ttk.Button(line, text="Add", command=self.add).pack(side="right")
-        ttk.Button(line, text="Add the one showing in the app I used last",
-                   command=self.add_showing).pack(side="left")
-        self.fill()
-
-    def fill(self):
-        have = {t.get("url") for t in self.parent.app.settings["targets"]}
-        wanted = self.query.get().lower().split()
-        self.shown = [s for s in self.parent.sessions if s["url"] not in have
-                      and all(q in f"{s['title']} {s['folder']} {s['app']}".lower() for q in wanted)]
-        self.shown.sort(key=lambda s: -s["used"])
-        self.listbox.delete(0, "end")
-        for s in self.shown:
-            place = os.path.basename(s["folder"])
-            where = apps.get(s["app"]).name + (f", {short(place, 26)}" if place else "")
-            self.listbox.insert("end", f"{short(s['title'], 54)}    ({where})")
-        self.note.config(text="" if self.shown else "Nothing else found. Type to search by name, folder or app."
-                         if not wanted else "Nothing matches that.")
-
-    def add(self):
-        self.finish([{"kind": "session", "app": s["app"], "url": s["url"], "title": s["title"]}
-                     for s in (self.shown[i] for i in self.listbox.curselection())])
-
-    def add_showing(self):
-        def look():
-            try:
-                import comtypes
-                comtypes.CoInitializeEx(0)
-                app, session = apps.showing_now()
-            except Exception:
-                log.exception("reading the session showing")
-                app, session = None, None
-            self.parent.app.on_ui(done, app, session)
-
-        def done(app, session):
-            if not self.window.winfo_exists():
-                return
-            if not app or not app.can_reopen(session):
-                self.note.config(text=(
-                    f"{app.name} doesn't let other apps open a chosen {app.noun}, so it can't have its own key. "
-                    f"Use “Type into the {app.name} {app.noun} showing” instead."
-                    if app and not app.keys_per_chat else
-                    "Open the chat or session you want in Claude or Codex, then click this again."))
-            elif any(t.get("url") == session["url"] for t in self.parent.app.settings["targets"]):
-                self.note.config(text="That one already has a shortcut.")
-            else:
-                self.finish([{"kind": "session", "app": app.key, **session}])
-        threading.Thread(target=look, daemon=True).start()
-
 
 class ChooseLanguages(Dialog):
     def __init__(self, parent):
@@ -470,58 +562,3 @@ class ChooseLanguages(Dialog):
             self.window.destroy()
             self.parent.save(languages=sorted(self.chosen))
             self.parent.show_languages()
-
-
-class AddNew(Dialog):
-    def __init__(self, parent):
-        self.choices = []
-        super().__init__(parent, "Start something new")
-        threading.Thread(target=self._look, daemon=True).start()
-
-    def build(self, f):
-        ttk.Label(f, text="What should the shortcuts start? Hold Ctrl to pick several.").pack(anchor="w", pady=(0, 8))
-        self.listbox = tk.Listbox(f, width=76, height=12, selectmode="extended", font=("Segoe UI", 9),
-                                  activestyle="none", exportselection=False)
-        self.listbox.pack()
-        self.listbox.bind("<Double-Button-1>", lambda _e: self.add())
-        self.note = ttk.Label(f, text="Looking at your projects…", foreground=GREY, wraplength=530)
-        self.note.pack(anchor="w", pady=(6, 0))
-        ttk.Button(f, text="Add", command=self.add).pack(anchor="e", pady=(10, 0))
-        self.fill({})
-
-    def _look(self):
-        try:
-            import comtypes
-            comtypes.CoInitializeEx(0)
-            found = {}
-            for app in apps.APPS.values():
-                try:
-                    found[app.key] = app.projects()
-                except Exception:
-                    log.exception("reading %s's projects", app.name)
-        except Exception:
-            log.exception("reading the projects")
-            found = {}
-        self.parent.app.on_ui(self._found, found)
-
-    def _found(self, found):
-        if self.window.winfo_exists():
-            self.fill(found)
-            self.note.config(text=(
-                "Your words are typed into the new chat or session, ready for you to check and send. "
-                + ("" if found.get("claude") else
-                   "To see your Claude projects here too, open the Claude app with its sidebar showing, then try again.")))
-
-    def fill(self, projects):
-        have = [(apps.get(t.get("app")).key, t.get("where"), t.get("project"))
-                for t in self.parent.app.settings["targets"] if t["kind"] == "new"]
-        options = [({"app": a.key, **o}, title, extra)
-                   for a in apps.APPS.values() for o, title, extra in a.new_choices(projects.get(a.key, []))]
-        self.choices = [o for o in options if (o[0]["app"], o[0]["where"], o[0].get("project")) not in have]
-        self.listbox.delete(0, "end")
-        for _, title, extra in self.choices:
-            self.listbox.insert("end", title + (f"    ({extra})" if extra else ""))
-
-    def add(self):
-        self.finish([{"kind": "new", **self.choices[i][0], "title": self.choices[i][1]}
-                     for i in self.listbox.curselection()])

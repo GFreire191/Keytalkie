@@ -26,6 +26,7 @@ from _ctypes import COMError
 import win
 
 LOCAL = Path(os.environ.get("LOCALAPPDATA", ""))
+NO_PROJECT = "No project"
 
 
 class ChatApp:
@@ -70,6 +71,14 @@ class ChatApp:
     def new_choices(self, projects):
         """[(settings for a "new" shortcut, title, note)] that this app offers."""
         return []
+
+    def group_names(self, sessions):
+        """{url: the project each conversation belongs to}, for grouping them in Settings."""
+        return {s["url"]: os.path.basename(s["folder"].rstrip("\\/")) or NO_PROJECT for s in sessions}
+
+    def new_group(self, settings):
+        """The project a "new" shortcut belongs to. Claude names remote ones "HomeLAB · server"."""
+        return (settings.get("project") or "").split(" \u00b7 ")[0] or NO_PROJECT
 
     def open_new(self, target):
         """Open a new, empty conversation with the cursor in its box. Returns None, or what went wrong."""
@@ -284,6 +293,16 @@ class Codex(ChatApp):
     def projects(self):
         return list(self._roots())
 
+    def group_names(self, sessions):
+        """Codex knows which folder each project is, so chats go under their project's name."""
+        roots = [(name, os.path.normcase(path.rstrip("\\/"))) for name, path in self._roots().items()]
+        found = {}
+        for s in sessions:
+            folder = os.path.normcase(s["folder"].rstrip("\\/"))
+            found[s["url"]] = next((name for name, root in roots
+                                    if folder == root or folder.startswith(root + os.sep)), NO_PROJECT)
+        return found
+
     def new_choices(self, projects):
         return [*(({"where": "project", "project": p}, f"New Codex chat in {p}", "") for p in projects),
                 ({"where": "chat"}, "New Codex chat", "")]
@@ -314,6 +333,9 @@ class Cursor(ChatApp):
 
     def new_choices(self, projects):
         return [({"where": "chat"}, "New Cursor chat", "in its Agents window")]
+
+    def new_group(self, settings):
+        return "New chats"
 
     def open_new(self, target):
         win.press(0xE8)  # lets the window that opens come to the front
