@@ -49,6 +49,17 @@ The installer is built by [GitHub Actions](.github/workflows/build.yml) from the
 | Your chat shortcuts | You choose | Each opens its own Claude session or Codex chat, or starts a new one, and types there. Make one with **Give it a key** next to any chat or project in Settings |
 | Cancel | Esc | Types nothing |
 
+### Supported apps
+
+| | Claude | Codex | Cursor |
+|---|---|---|---|
+| Type into the chat showing | Yes | Yes | Yes |
+| A key for each chat | Yes | Yes | No: Cursor doesn't let other apps open a chosen chat |
+| A key that starts a new chat | Yes, in any project or environment in Claude's sidebar | Yes, in any Codex project | Yes, in its Agents window |
+| Chats listed in Settings | Claude Code sessions | All your chats | No |
+
+Claude means the Claude desktop app. Codex means the Codex desktop app, which on Windows comes inside the ChatGPT app.
+
 Closing Settings doesn't stop the app. Click the orange microphone near the clock to open Settings again, or right-click it for **Copy last dictation** and **Quit**.
 
 The first dictation after the model has unloaded takes about 5 seconds longer, because the model has to load again. To avoid that, raise **Free the memory after** on the General tab.
@@ -56,7 +67,7 @@ The first dictation after the model has unloaded takes about 5 seconds longer, b
 ## Privacy
 
 - **Your voice stays on your PC.** Once installed, the app doesn't send audio or text anywhere itself. Words typed into Claude, Codex, Cursor or another app are handled by that app as usual.
-- **Nothing you say is saved.** The log, `.keytalkie\log.txt` in your user folder, holds only times and errors. Your last dictation is kept in memory until you quit, so you can copy it.
+- **Nothing you say is saved.** The log, `.keytalkie\log.txt` in your user folder, holds only times and errors, such as why a dictation couldn't reach an app. Your last dictation is kept in memory until you quit, so you can copy it.
 - **The microphone** captures sound only while you're dictating.
 - **Your keyboard:** to notice your shortcuts in any app, it has to see every key press. It doesn't record them. The code is in [keys.py](keys.py) and [win.py](win.py).
 - **The chat apps' files:** to list your Claude sessions and Codex chats and projects, it reads their names, folders and dates from those apps' files on your PC. It never changes them.
@@ -93,6 +104,20 @@ The first dictation after the model has unloaded takes about 5 seconds longer, b
 | `languages.py` | The languages it can write |
 | `cleanup.py` | Removes filler words and applies your corrections |
 | `settings.py` | The Settings window |
+
+### Add another chat app
+
+Everything Keytalkie knows about a chat app is one class in [apps.py](apps.py). To support another Electron app, such as Windsurf:
+
+1. Write a class like `Codex` or `Cursor` and add it to `APPS`. Set `exe`, `name` and `noun`, then fill in what the app allows:
+   - `session_in` says which chat a window shows.
+   - `can_reopen` and `reopen` open a chosen chat, usually through the app's own link.
+   - `sessions` and `projects` list chats and projects, read from the app's files without changing them.
+   - `new_choices` and `open_new` start a new chat.
+2. Leave out what the app can't do: the defaults turn those features off for it.
+3. Add a setting for its "chat showing" key to `DEFAULTS` in `app.py`, and tests to `tests/test_logic.py`.
+
+Typing goes into the app's message box, found through Windows' accessibility interface. Claude, Codex and Cursor all build theirs with ProseMirror, so `win.message_box` finds them without app-specific code. To see what an app exposes, Windows' free Accessibility Insights tool shows its tree.
 
 ### Run it from source
 
