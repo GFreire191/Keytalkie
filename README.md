@@ -1,10 +1,10 @@
 # Keytalkie
 
-**One key per Claude session. Hold it and talk.**
+**One key per AI chat. Hold it and talk.**
 
 ![Animated demo: F1 and F2 put your words into two existing Claude sessions, F3 starts a new session on this PC, and F4 starts one on a home server](docs/demo.gif)
 
-Keytalkie is dictation for Windows that works like a walkie-talkie. Give each Claude Code session its own key, then talk to any of them from any window, without clicking there first. Another key types wherever your cursor is, in any app, terminals included.
+Keytalkie is dictation for Windows that works like a walkie-talkie. Give each Claude Code session or Codex chat its own key, then talk to any of them from any window, without clicking there first. It also types into Cursor's chat. Another key types wherever your cursor is, in any app, terminals included.
 
 It's free, and your voice is turned into text on your own PC.
 
@@ -12,8 +12,9 @@ It's free, and your voice is turned into text on your own PC.
 
 - **Any key you like.** Use a single key, a combination or a mouse side button.
 - **Hold, click, or both.** Hold the key while you speak, or click once to start and again to stop.
-- **A shortcut for each Claude session.** Add as many as you want. The indicator shows which session your words are going to.
-- **Shortcuts for new sessions.** Start one in any project or environment in Claude's sidebar, with your words already typed in. You press Enter to send.
+- **Works with Claude, Codex and Cursor.** A key for each app types into the chat you can see there, even if you've switched to another window.
+- **A shortcut for each Claude session or Codex chat.** Add as many as you want. The indicator shows which one your words are going to.
+- **Shortcuts for new chats.** Start a Claude session in any project or environment in Claude's sidebar, a Codex chat in any of your Codex projects, or a new Cursor chat, with your words already typed in. You press Enter to send.
 - **100 languages.** Choose the ones you speak, and it picks between them each time you dictate.
 - **Tidier text.** It removes "um", "uh" and repeated words, and applies your own corrections for names it mishears.
 - **Memory back when idle.** The speech model unloads after a quiet spell that you choose.
@@ -25,7 +26,7 @@ It's free, and your voice is turned into text on your own PC.
 - Windows 10 or 11, 64-bit (tested only on Windows 11)
 - A graphics card that supports DirectX 12, with about 2.5 GB of memory free. Without one it still works, but a sentence takes about 15 seconds and 8 GB of memory, so I don't recommend it.
 - About 2 GB of disk space
-- The Claude desktop app, only for the Claude shortcuts
+- For the chat shortcuts, the app they're for: the Claude desktop app, the Codex desktop app (it comes inside the ChatGPT app on Windows), or Cursor
 
 I've only used it on one PC, with an AMD RX 5700 XT on Windows 11. If it works on yours, or doesn't, please [tell me](https://github.com/GFreire191/Keytalkie/issues).
 
@@ -43,7 +44,9 @@ The installer is built by [GitHub Actions](.github/workflows/build.yml) from the
 |---|---|---|
 | Type where my cursor is | Left Ctrl + Left Win | Types into any app |
 | Type into the Claude session showing | Left Alt + Left Win | Types into the session you can see in Claude, and returns to it if you switch away while speaking |
-| Your Claude shortcuts | You choose | Each opens its own session, or starts a new one, and types there |
+| Type into the Codex chat showing | You choose | The same, for Codex |
+| Type into the Cursor chat showing | You choose | The same, for Cursor |
+| Your chat shortcuts | You choose | Each opens its own Claude session or Codex chat, or starts a new one, and types there |
 | Cancel | Esc | Types nothing |
 
 Closing Settings doesn't stop the app. Click the orange microphone near the clock to open Settings again, or right-click it for **Copy last dictation** and **Quit**.
@@ -52,11 +55,11 @@ The first dictation after the model has unloaded takes about 5 seconds longer, b
 
 ## Privacy
 
-- **Your voice stays on your PC.** Once installed, the app doesn't send audio or text anywhere itself. Words typed into Claude or another app are handled by that app as usual.
+- **Your voice stays on your PC.** Once installed, the app doesn't send audio or text anywhere itself. Words typed into Claude, Codex, Cursor or another app are handled by that app as usual.
 - **Nothing you say is saved.** The log, `.keytalkie\log.txt` in your user folder, holds only times and errors. Your last dictation is kept in memory until you quit, so you can copy it.
 - **The microphone** captures sound only while you're dictating.
 - **Your keyboard:** to notice your shortcuts in any app, it has to see every key press. It doesn't record them. The code is in [keys.py](keys.py) and [win.py](win.py).
-- **Claude's files:** to list your sessions, it reads their names, folders and dates from the Claude app's files on your PC. It never changes them.
+- **The chat apps' files:** to list your Claude sessions and Codex chats and projects, it reads their names, folders and dates from those apps' files on your PC. It never changes them.
 
 ## Limits
 
@@ -65,9 +68,10 @@ The first dictation after the model has unloaded takes about 5 seconds longer, b
 - Accuracy varies by language. I've only measured English, and used Portuguese. Whisper is generally weaker in languages with less recorded speech.
 - The app's own menus and messages are in English.
 - Bluetooth microphones take a moment to open, so pause briefly before you speak.
-- The Claude shortcuts work with the desktop app. For Claude Code in a terminal, use the cursor shortcut.
-- New-session shortcuts need Claude's sidebar to be showing.
-- The Claude shortcuts rely on parts of the desktop app that aren't a public interface, so a Claude update could break them. Ordinary dictation wouldn't be affected.
+- The chat shortcuts work with the desktop apps. For Claude Code or Codex in a terminal, use the cursor shortcut.
+- New Claude sessions in a project need Claude's sidebar to be showing.
+- Cursor chats can't have a key each, because Cursor doesn't let other apps open a chosen chat. Use the Cursor key, which types into the chat showing.
+- The chat shortcuts rely on parts of each app that aren't a public interface, so an update to Claude, Codex or Cursor could break them. Ordinary dictation wouldn't be affected.
 
 ## Update or remove
 
@@ -80,14 +84,15 @@ The first dictation after the model has unloaded takes about 5 seconds longer, b
 | File | Job |
 |---|---|
 | `app.py` | Connects everything: recording, writing, the indicator and the tray icon |
-| `keys.py`, `win.py` | Shortcuts, typing, and finding windows and sessions in Claude |
+| `keys.py`, `win.py` | Shortcuts, typing, and finding windows and their chat boxes |
+| `apps.py` | What Keytalkie knows about each chat app: Claude, Codex and Cursor. Add an app here |
 | `audio.py` | Captures the microphone, which is made ready in advance so your first sound isn't lost |
 | `early.py` | Starts writing while you pause, so the text is nearly ready when you stop |
 | `worker.py` | Runs Whisper in a separate process that closes when idle |
 | `model.py`, `welcome.py` | Download the speech model the first time, and check it |
 | `languages.py` | The languages it can write |
 | `cleanup.py` | Removes filler words and applies your corrections |
-| `sessions.py`, `settings.py` | The session list and the Settings window |
+| `settings.py` | The Settings window |
 
 ### Run it from source
 
@@ -120,7 +125,7 @@ powershell -ExecutionPolicy Bypass -File tests\make_clip.ps1
 - Speech model: OpenAI's [Whisper large-v3-turbo](https://huggingface.co/openai/whisper-large-v3-turbo), in the [ONNX version](https://huggingface.co/onnx-community/whisper-large-v3-turbo) by onnx-community
 - Speech runtime: [onnx-asr](https://github.com/istupakov/onnx-asr) and [ONNX Runtime](https://onnxruntime.ai/)
 
-This is an independent project. It isn't made or endorsed by Anthropic or OpenAI.
+This is an independent project. It isn't made or endorsed by Anthropic, OpenAI or Anysphere.
 
 ## Licence
 

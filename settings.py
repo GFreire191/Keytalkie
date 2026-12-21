@@ -9,18 +9,18 @@ import winreg
 from pathlib import Path
 from tkinter import ttk
 
+import apps
 import audio
 import keys
 import languages
-import sessions
-import win
 
 HERE = Path(__file__).resolve().parent
 RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
 APP = "Keytalkie"
 BOLD = ("Segoe UI Semibold", 9)
 GREY = "#666"
-FIXED = (("dictate", "Type where my cursor is"), ("claude", "Type into the Claude session showing"))
+FIXED = (("dictate", "Type where my cursor is"),
+         *((a.key, f"Type into the {a.name} {a.noun} showing") for a in apps.APPS.values()))
 log = logging.getLogger("keytalkie")
 
 
@@ -89,10 +89,10 @@ class SettingsWindow:
             ttk.Label(fixed, text=text).grid(row=row, column=0, sticky="w", pady=3)
             self._key_cells(fixed, row, name)
 
-        self._heading(f, "Your Claude shortcuts")
+        self._heading(f, "Your chat shortcuts")
         box = tk.Frame(f, highlightthickness=1, highlightbackground="#bbb")
         box.pack(fill="x")
-        self.canvas = tk.Canvas(box, width=600, height=210, highlightthickness=0)
+        self.canvas = tk.Canvas(box, width=600, height=170, highlightthickness=0)
         bar = ttk.Scrollbar(box, command=self.canvas.yview)
         self.canvas.configure(yscrollcommand=bar.set)
         self.canvas.pack(side="left", fill="both", expand=True)
@@ -106,8 +106,8 @@ class SettingsWindow:
 
         line = ttk.Frame(f)
         line.pack(fill="x", pady=(8, 0))
-        ttk.Button(line, text="Add sessions…", command=lambda: AddSessions(self)).pack(side="left")
-        ttk.Button(line, text="Add new-session shortcuts…",
+        ttk.Button(line, text="Add chats and sessions…", command=lambda: AddSessions(self)).pack(side="left")
+        ttk.Button(line, text="Add shortcuts that start something new…",
                    command=lambda: AddNew(self)).pack(side="left", padx=8)
         self.message = ttk.Label(f, text="", foreground="#b3261e", wraplength=600)
         self.message.pack(anchor="w", pady=(8, 0))
@@ -135,8 +135,8 @@ class SettingsWindow:
         targets = self.app.settings["targets"]
         if not targets:
             ttk.Label(self.list, foreground=GREY, wraplength=540, text=(
-                "None yet. Give any Claude session its own key, or make a key that starts "
-                "a new session in one of your projects.")).grid(sticky="w", pady=8)
+                "None yet. Give any Claude session or Codex chat its own key, or make a key "
+                "that starts a new one in one of your projects.")).grid(sticky="w", pady=8)
         for row, t in enumerate(targets):
             cell = ttk.Frame(self.list)
             cell.grid(row=row, column=0, sticky="w", pady=3)
@@ -147,16 +147,19 @@ class SettingsWindow:
                 row=row, column=3, padx=(4, 0))
 
     def _detail(self, target):
+        app = apps.get(target.get("app"))
         if target["kind"] == "new":
-            return "Starts a new chat" if target["where"] == "chat" else "Starts a new session"
+            return f"{app.name}: starts something new"
+        kind = f"{app.name} {app.noun}"
         known = next((s for s in self.sessions if s["url"] == target["url"]), None)
         if known:
-            return short(f"Session in {os.path.basename(known['folder'])}", 52) if known["folder"] else "Session"
-        return "Session" if not self.sessions else "Session, archived or deleted"
+            return short(f"{kind} in {os.path.basename(known['folder'])}", 52) if known["folder"] else kind
+        mine = any(s["app"] == app.key for s in self.sessions)
+        return f"{kind}, archived or deleted" if mine else kind
 
     def _load_sessions(self):
         try:
-            found = sessions.list_sessions()
+            found = apps.all_sessions()
         except Exception:
             log.exception("listing sessions")
             found = []
@@ -295,9 +298,10 @@ class SettingsWindow:
 
     # --- General tab --------------------------------------------------------
     def _general(self, f):
-        self._heading(f, "Claude", first=True)
+        self._heading(f, "Chat apps", first=True)
         self._check(f, "Send as soon as I finish speaking", "auto_send")
-        ttk.Label(f, text="New sessions always wait for you to send the first message.", foreground=GREY).pack(anchor="w")
+        ttk.Label(f, text="New chats and sessions always wait for you to send the first message.",
+                  foreground=GREY).pack(anchor="w")
         self._heading(f, "Computer")
         self.startup = tk.BooleanVar(value=autostart_enabled())
         ttk.Checkbutton(f, text="Start with Windows", variable=self.startup,
@@ -345,10 +349,10 @@ class Dialog:
 
 class AddSessions(Dialog):
     def __init__(self, parent):
-        super().__init__(parent, "Add sessions")
+        super().__init__(parent, "Add chats and sessions")
 
     def build(self, f):
-        ttk.Label(f, text="Pick one or more sessions. Hold Ctrl to pick several.").pack(anchor="w")
+        ttk.Label(f, text="Pick one or more. Hold Ctrl to pick several.").pack(anchor="w")
         self.query = tk.StringVar()
         self.entry = ttk.Entry(f, textvariable=self.query, width=70)
         self.entry.pack(fill="x", pady=8)
@@ -367,23 +371,26 @@ class AddSessions(Dialog):
         line = ttk.Frame(f)
         line.pack(fill="x", pady=(10, 0))
         ttk.Button(line, text="Add", command=self.add).pack(side="right")
-        ttk.Button(line, text="Add the one showing in Claude now", command=self.add_showing).pack(side="left")
+        ttk.Button(line, text="Add the one showing in the app I used last",
+                   command=self.add_showing).pack(side="left")
         self.fill()
 
     def fill(self):
         have = {t.get("url") for t in self.parent.app.settings["targets"]}
         wanted = self.query.get().lower().split()
         self.shown = [s for s in self.parent.sessions if s["url"] not in have
-                      and all(q in f"{s['title']} {s['folder']}".lower() for q in wanted)]
+                      and all(q in f"{s['title']} {s['folder']} {s['app']}".lower() for q in wanted)]
+        self.shown.sort(key=lambda s: -s["used"])
         self.listbox.delete(0, "end")
         for s in self.shown:
             place = os.path.basename(s["folder"])
-            self.listbox.insert("end", short(s["title"], 56) + (f"    ({short(place, 30)})" if place else ""))
-        self.note.config(text="" if self.shown else "No other sessions found. Type to search by name or folder."
+            where = apps.get(s["app"]).name + (f", {short(place, 26)}" if place else "")
+            self.listbox.insert("end", f"{short(s['title'], 54)}    ({where})")
+        self.note.config(text="" if self.shown else "Nothing else found. Type to search by name, folder or app."
                          if not wanted else "Nothing matches that.")
 
     def add(self):
-        self.finish([{"kind": "session", "url": s["url"], "title": s["title"]}
+        self.finish([{"kind": "session", "app": s["app"], "url": s["url"], "title": s["title"]}
                      for s in (self.shown[i] for i in self.listbox.curselection())])
 
     def add_showing(self):
@@ -391,21 +398,25 @@ class AddSessions(Dialog):
             try:
                 import comtypes
                 comtypes.CoInitializeEx(0)
-                session = win.current_session()
+                app, session = apps.showing_now()
             except Exception:
                 log.exception("reading the session showing")
-                session = None
-            self.parent.app.on_ui(done, session)
+                app, session = None, None
+            self.parent.app.on_ui(done, app, session)
 
-        def done(session):
+        def done(app, session):
             if not self.window.winfo_exists():
                 return
-            if not win.can_reopen(session):
-                self.note.config(text="Open the session you want in the Claude app, then click this again.")
+            if not app or not app.can_reopen(session):
+                self.note.config(text=(
+                    f"{app.name} doesn't let other apps open a chosen {app.noun}, so it can't have its own key. "
+                    f"Use “Type into the {app.name} {app.noun} showing” instead."
+                    if app and not app.keys_per_chat else
+                    "Open the chat or session you want in Claude or Codex, then click this again."))
             elif any(t.get("url") == session["url"] for t in self.parent.app.settings["targets"]):
-                self.note.config(text="That session already has a shortcut.")
+                self.note.config(text="That one already has a shortcut.")
             else:
-                self.finish([{"kind": "session", **session}])
+                self.finish([{"kind": "session", "app": app.key, **session}])
         threading.Thread(target=look, daemon=True).start()
 
 
@@ -462,9 +473,6 @@ class ChooseLanguages(Dialog):
 
 
 class AddNew(Dialog):
-    OTHERS = (({"where": "code"}, "New Claude Code session", "wherever I last worked"),
-              ({"where": "chat"}, "New Claude chat", ""))
-
     def __init__(self, parent):
         self.choices = []
         super().__init__(parent, "Start something new")
@@ -476,33 +484,40 @@ class AddNew(Dialog):
                                   activestyle="none", exportselection=False)
         self.listbox.pack()
         self.listbox.bind("<Double-Button-1>", lambda _e: self.add())
-        self.note = ttk.Label(f, text="Looking at your projects in Claude…", foreground=GREY, wraplength=530)
+        self.note = ttk.Label(f, text="Looking at your projects…", foreground=GREY, wraplength=530)
         self.note.pack(anchor="w", pady=(6, 0))
         ttk.Button(f, text="Add", command=self.add).pack(anchor="e", pady=(10, 0))
-        self.fill([])
+        self.fill({})
 
     def _look(self):
         try:
             import comtypes
             comtypes.CoInitializeEx(0)
-            found = win.projects()
+            found = {}
+            for app in apps.APPS.values():
+                try:
+                    found[app.key] = app.projects()
+                except Exception:
+                    log.exception("reading %s's projects", app.name)
         except Exception:
             log.exception("reading the projects")
-            found = []
+            found = {}
         self.parent.app.on_ui(self._found, found)
 
     def _found(self, found):
         if self.window.winfo_exists():
             self.fill(found)
             self.note.config(text=(
-                "These are the projects and environments in Claude's sidebar. Your words are typed into "
-                "the new session, ready for you to check and send.") if found else
-                "To see your projects here, open the Claude app with its sidebar showing, then try again.")
+                "Your words are typed into the new chat or session, ready for you to check and send. "
+                + ("" if found.get("claude") else
+                   "To see your Claude projects here too, open the Claude app with its sidebar showing, then try again.")))
 
     def fill(self, projects):
-        have = [(t.get("where"), t.get("project")) for t in self.parent.app.settings["targets"]]
-        options = [({"where": "project", "project": p}, f"New session in {p}", "") for p in projects]
-        self.choices = [o for o in (*options, *self.OTHERS) if (o[0]["where"], o[0].get("project")) not in have]
+        have = [(apps.get(t.get("app")).key, t.get("where"), t.get("project"))
+                for t in self.parent.app.settings["targets"] if t["kind"] == "new"]
+        options = [({"app": a.key, **o}, title, extra)
+                   for a in apps.APPS.values() for o, title, extra in a.new_choices(projects.get(a.key, []))]
+        self.choices = [o for o in options if (o[0]["app"], o[0]["where"], o[0].get("project")) not in have]
         self.listbox.delete(0, "end")
         for _, title, extra in self.choices:
             self.listbox.insert("end", title + (f"    ({extra})" if extra else ""))

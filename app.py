@@ -27,6 +27,7 @@ import cleanup
 import early
 import keys
 import languages
+import apps
 import model
 import welcome
 import win
@@ -39,7 +40,10 @@ APP = "Keytalkie"
 DEFAULTS = {
     "dictate": [0xA2, 0x5B],   # Left Ctrl + Left Win
     "claude": [0xA4, 0x5B],    # Left Alt + Left Win
-    # Any number of your own Claude shortcuts. Each has "id", "keys" and "title", plus
+    "codex": [],               # type into the chat showing in Codex; no keys until you choose
+    "cursor": [],              # the same for Cursor
+    # Any number of your own shortcuts. Each has "id", "keys", "title" and "app"
+    # ("claude", "codex" or "cursor"; missing means Claude), plus
     #   "kind": "session" and "url", or
     #   "kind": "new" and "where": "code" / "chat", or "project" and "project" (its name)
     "targets": [],
@@ -320,9 +324,10 @@ class App:
         self.apply_settings()
 
     def bindings(self):
-        """{shortcut name: keys}. Your own Claude shortcuts go by their id."""
+        """{shortcut name: keys}. Your own shortcuts go by their id."""
         s = self.settings
-        return {"dictate": s["dictate"], "claude": s["claude"], **{t["id"]: t["keys"] for t in s["targets"]}}
+        return {"dictate": s["dictate"], **{key: s[key] for key in apps.APPS},
+                **{t["id"]: t["keys"] for t in s["targets"]}}
 
     def _on_key_event(self, kind, value):
         """Called inside the key hook, so it must return at once."""
@@ -402,11 +407,13 @@ class App:
     def _aim(self, name):
         """Fix where the words are going, and show it."""
         target = next((t for t in self.settings["targets"] if t["id"] == name), None)
-        self.aim = aim = {"kind": target["kind"] if target else name, "target": target,
-                          "session": target if target and target["kind"] == "session" else None,
+        kind = target["kind"] if target else "dictate" if name == "dictate" else "showing"
+        self.aim = aim = {"kind": kind, "target": target,
+                          "app": apps.get(target.get("app") if target else name),
+                          "session": target if kind == "session" else None,
                           "known": threading.Event()}
         self.on_ui(self.overlay.show, "listen", self._label(aim))
-        if name == "claude":
+        if kind == "showing":
             threading.Thread(target=self._look_up_session, args=(aim,), daemon=True).start()
         else:
             aim["known"].set()
@@ -415,7 +422,7 @@ class App:
         try:
             import comtypes
             comtypes.CoInitializeEx(0)
-            aim["session"] = win.current_session()
+            aim["session"] = aim["app"].current_session()
         except Exception:
             log.exception("reading the session name")
         finally:
@@ -433,7 +440,8 @@ class App:
             return "Listening"
         if aim["kind"] == "new":
             return aim["target"]["title"]
-        return f"For: {aim['session']['title']}" if aim["session"] else "For Claude"
+        title = (aim["session"] or {}).get("title")
+        return f"For: {title}" if title else f"For {aim['app'].name}"
 
     # --- writing ----------------------------------------------------------
     def _write(self):
@@ -467,17 +475,17 @@ class App:
     def _deliver(self, aim, text):
         """Put the text where it belongs. Returns None, or what went wrong."""
         if aim["kind"] == "new":
-            problem = win.open_new(aim["target"])
+            problem = aim["app"].open_new(aim["target"])
             if problem:
                 return problem
         elif aim["kind"] != "dictate":
             aim["known"].wait(3)
-            problem = win.focus_claude(aim["session"])
+            problem = aim["app"].focus(aim["session"])
             if problem:
                 return problem
         if not win.type_text(text + self._space()):
             return "Couldn't type here."
-        if aim["kind"] in ("claude", "session") and self.settings["auto_send"]:
+        if aim["kind"] in ("showing", "session") and self.settings["auto_send"]:
             time.sleep(0.15)
             win.press(0x0D)
         return None

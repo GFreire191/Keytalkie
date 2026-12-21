@@ -1,8 +1,7 @@
-"""Windows plumbing: global key hook, typing text, and finding Claude's message box."""
+"""Windows plumbing: global key hook, typing text, and finding windows and their chat boxes."""
 import ctypes
 import ctypes.wintypes as wt
 import os
-import re
 import threading
 import time
 
@@ -63,6 +62,7 @@ for _name in ("IsWindowVisible", "IsIconic", "SetForegroundWindow", "BringWindow
     getattr(user32, _name).argtypes = [wt.HWND]
 user32.ShowWindow.argtypes = [wt.HWND, ctypes.c_int]
 user32.GetClassNameW.argtypes = [wt.HWND, wt.LPWSTR, ctypes.c_int]
+user32.GetWindowTextW.argtypes = [wt.HWND, wt.LPWSTR, ctypes.c_int]
 user32.GetWindowTextLengthW.argtypes = [wt.HWND]
 user32.AttachThreadInput.argtypes = [wt.DWORD, wt.DWORD, wt.BOOL]
 user32.PostThreadMessageW.argtypes = [wt.DWORD, wt.UINT, wt.WPARAM, wt.LPARAM]
@@ -202,19 +202,33 @@ def process_name(hwnd):
         kernel32.CloseHandle(handle)
 
 
-def claude_windows():
-    """Claude desktop app windows, the most recently used first."""
+def window_title(hwnd):
+    buf = ctypes.create_unicode_buffer(512)
+    user32.GetWindowTextW(hwnd, buf, 512)
+    return buf.value
+
+
+def top_windows():
+    """Visible, titled windows, front to back."""
     found = []
 
     def visit(hwnd, _):
         if user32.IsWindowVisible(hwnd) and user32.GetWindowTextLengthW(hwnd):
-            cls = ctypes.create_unicode_buffer(64)
-            user32.GetClassNameW(hwnd, cls, 64)
-            if cls.value == "Chrome_WidgetWin_1" and process_name(hwnd) == "claude.exe":
-                found.append(hwnd)
+            found.append(hwnd)
         return True
 
     user32.EnumWindows(WNDENUMPROC(visit), 0)
+    return found
+
+
+def app_windows(exe):
+    """An Electron app's windows, the most recently used first."""
+    found = []
+    for hwnd in top_windows():
+        cls = ctypes.create_unicode_buffer(64)
+        user32.GetClassNameW(hwnd, cls, 64)
+        if cls.value == "Chrome_WidgetWin_1" and process_name(hwnd) == exe:
+            found.append(hwnd)
     return found
 
 
@@ -240,6 +254,11 @@ def bring_forward(hwnd):
     return False
 
 
+def chord(*vks):
+    """Press keys together, such as Ctrl+N."""
+    return _send([(vk, 0, 0) for vk in vks] + [(vk, 0, KEYUP) for vk in reversed(vks)])
+
+
 def _automation():
     """Windows' accessibility interface. The calling thread must have initialised COM."""
     import comtypes.client
@@ -248,163 +267,40 @@ def _automation():
     return comtypes.client.CreateObject(U.CUIAutomation, interface=U.IUIAutomation), U
 
 
-def _find_all(hwnd, control_type):
+def find_all(hwnd, control_type):
     uia, U = _automation()
     condition = uia.CreatePropertyCondition(U.UIA_ControlTypePropertyId, getattr(U, control_type))
     hits = uia.ElementFromHandle(hwnd).FindAll(U.TreeScope_Descendants, condition)
     return [hits.GetElement(i) for i in range(hits.Length)], U
 
 
-def session_in(hwnd):
-    """The session a Claude window is showing, as {"url", "title"}, or None."""
-    try:
-        return _read_session(hwnd)
-    except COMError:  # the page changed or closed while we read it
-        return None
-
-
-def _read_session(hwnd):
-    documents, U = _find_all(hwnd, "UIA_DocumentControlTypeId")
-    for d in documents:
-        url = str(d.GetCurrentPropertyValue(U.UIA_ValueValuePropertyId) or "").split("?")[0].split("#")[0]
-        if url.startswith("https://claude.ai/"):
-            title = re.sub(r"\s+[-\u2013\u2014]\s+Claude( Code)?$", "", d.CurrentName or "").strip()
-            return {"url": url, "title": title or "Claude"}
-    return None
-
-
-def current_session(timeout=1.5):
-    """The session showing in the Claude window you used last, or None."""
-    def look():
-        return next(filter(None, map(session_in, claude_windows())), None)
-    return _wait_for(look, timeout) if claude_windows() else None
-
-
-def can_reopen(session):
-    """Whether this is a saved session, rather than a blank new one or a settings page."""
-    return bool(session and re.fullmatch(r"https://claude\.ai/(epitaxy|chat)/[\w-]{8,}", session["url"]))
-
-
-def window_showing(url):
-    for hwnd in claude_windows():
-        session = session_in(hwnd)
-        if session and session["url"] == url:
-            return hwnd
-    return None
+def documents(hwnd):
+    """The web pages in a window, as [{"url", "name"}]."""
+    found, U = find_all(hwnd, "UIA_DocumentControlTypeId")
+    return [{"url": str(d.GetCurrentPropertyValue(U.UIA_ValueValuePropertyId) or ""), "name": d.CurrentName or ""}
+            for d in found]
 
 
 def message_box(hwnd):
-    boxes = [b for b in _find_all(hwnd, "UIA_EditControlTypeId")[0]
-             if "ProseMirror" in (b.CurrentClassName or "")]
+    """The chat box in a window. Claude, Codex and Cursor all build theirs with ProseMirror."""
+    try:
+        boxes = [b for b in find_all(hwnd, "UIA_EditControlTypeId")[0]
+                 if "ProseMirror" in (b.CurrentClassName or "")]
+    except COMError:
+        return None
     # With a split view or an open side chat there can be several; keep the focused one.
     return next((b for b in boxes if b.CurrentHasKeyboardFocus), boxes[0] if boxes else None)
 
 
-def _wait_for(check, timeout):
+def invoke(element):
+    _, U = _automation()
+    element.GetCurrentPattern(U.UIA_InvokePatternId).QueryInterface(U.IUIAutomationInvokePattern).Invoke()
+
+
+def wait_for(check, timeout):
     end = time.monotonic() + timeout
     while True:
         result = check()
         if result or time.monotonic() > end:
             return result
         time.sleep(0.1)
-
-
-def focus_claude(session=None):
-    """Put the cursor in Claude's message box, opening the given session if needed.
-
-    Returns None, or what went wrong.
-    """
-    windows = claude_windows()
-    if not windows and not can_reopen(session):
-        return "The Claude app isn't open."
-    if session:
-        hwnd = window_showing(session["url"])
-        if not hwnd:
-            if not can_reopen(session):
-                return "Claude is showing something else now."
-            os.startfile("claude://" + session["url"].removeprefix("https://"))
-            hwnd = _wait_for(lambda: window_showing(session["url"]), 15 if not windows else 8)
-            if not hwnd:
-                return "Couldn't open that session."
-            time.sleep(0.4)  # the old message box can linger for a moment
-    else:
-        hwnd = windows[0]
-    if not bring_forward(hwnd):
-        return "Windows wouldn't switch to Claude."
-
-    end = time.monotonic() + 6
-    while time.monotonic() < end:
-        try:
-            box = message_box(hwnd)
-            if box is not None:
-                if not box.CurrentHasKeyboardFocus:
-                    box.SetFocus()
-                time.sleep(0.12)
-                # Look it up again: while a page loads, the box can be swapped for a new one.
-                box = message_box(hwnd)
-                if box is not None and box.CurrentHasKeyboardFocus:
-                    if session and (session_in(hwnd) or {}).get("url") != session["url"]:
-                        return "Claude switched to another session."
-                    return None
-        except COMError:  # the box vanished while we looked at it
-            pass
-        time.sleep(0.1)
-    return "Couldn't click into Claude's message box."
-
-
-# Where Claude's own "start something new" links lead.
-NEW_PAGES = {
-    "code": ("claude://code/new", "https://claude.ai/epitaxy"),
-    "chat": ("claude://claude.ai/new", "https://claude.ai/new"),
-}
-NEW_IN = "New session in "
-
-
-def _project_buttons(hwnd):
-    buttons, U = _find_all(hwnd, "UIA_ButtonControlTypeId")
-    found = {}
-    for b in buttons:
-        try:
-            name = b.CurrentName or ""
-        except COMError:
-            continue
-        if name.startswith(NEW_IN):
-            found.setdefault(name, b)
-    return found, U
-
-
-def projects():
-    """Names of the projects and environments in Claude's sidebar, as on its "New session in" buttons."""
-    for hwnd in claude_windows():
-        found, _ = _project_buttons(hwnd)
-        if found:
-            return [name[len(NEW_IN):] for name in found if name != NEW_IN + "No folder"]
-    return []
-
-
-def open_new(target):
-    """Open a new, empty session with the cursor in its box. Returns None, or what went wrong."""
-    if target["where"] == "project":
-        if not claude_windows():
-            return "The Claude app isn't open."
-        for hwnd in claude_windows():
-            found, U = _project_buttons(hwnd)
-            button = found.get(NEW_IN + target["project"])
-            if button is not None:
-                break
-        else:
-            return "That project isn't in Claude's sidebar."
-        if not bring_forward(hwnd):
-            return "Windows wouldn't switch to Claude."
-        button.GetCurrentPattern(U.UIA_InvokePatternId).QueryInterface(U.IUIAutomationInvokePattern).Invoke()
-        page = NEW_PAGES["code"][1]
-    else:
-        link, page = NEW_PAGES[target["where"]]
-        press(0xE8)  # lets the window that opens come to the front
-        os.startfile(link)
-    shown = _wait_for(lambda: next((h for h in claude_windows()
-                                    if (session_in(h) or {}).get("url") == page), None), 15)
-    if not shown:
-        return "Claude didn't open a new session."
-    time.sleep(0.5)  # the previous page's box or project can linger for a moment
-    return focus_claude({"url": page, "title": ""})
