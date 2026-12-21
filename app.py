@@ -462,6 +462,7 @@ class App:
                     win.wait_for_modifiers(600)
                     problem = self._deliver(aim, text)
                     if problem:
+                        log.info("not delivered (%s, %s): %s", aim["kind"], aim["app"].key, problem)  # never the words
                         problem += " Use Copy last dictation."
             except Exception:
                 log.exception("writing failed")

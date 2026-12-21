@@ -323,10 +323,10 @@ class Codex(ChatApp):
 
 
 class Cursor(ChatApp):
-    """Cursor's chat. New chats open in its Agents window."""
+    """Cursor's chat. New chats open in its Agents window, using Cursor's own keys rather than
+    its cursor:// links, which not every install registers with Windows."""
     key, name, exe = "cursor", "Cursor", "cursor.exe"
     keys_per_chat = False  # Cursor has no way for other apps to open a chosen local chat
-    AGENTS = "cursor://anysphere.cursor-deeplink/glass"
 
     def _agents_window(self):
         return next((h for h in self.windows() if win.window_title(h).endswith("Agents")), None)
@@ -338,14 +338,20 @@ class Cursor(ChatApp):
         return "New chats"
 
     def open_new(self, target):
-        win.press(0xE8)  # lets the window that opens come to the front
-        os.startfile(self.AGENTS)
-        hwnd = win.wait_for(self._agents_window, 15)
+        windows = self.windows()
+        if not windows:
+            return "The Cursor app isn't open."
+        hwnd = self._agents_window()
         if not hwnd:
-            return "Cursor didn't open its Agents window."
+            if not win.bring_forward(windows[0]):
+                return "Windows wouldn't switch to Cursor."
+            win.chord(0x11, 0x12, 0x4E)  # Ctrl+Alt+N: Cursor's key for its Agents window
+            hwnd = win.wait_for(self._agents_window, 10)
+            if not hwnd:
+                return "Cursor didn't open its Agents window."
         if not win.bring_forward(hwnd):
             return "Windows wouldn't switch to Cursor."
-        win.chord(0x11, 0x4E)  # Ctrl+N, Cursor's own key for a new chat
+        win.chord(0x11, 0x4E)  # Ctrl+N: Cursor's key for a new chat
         time.sleep(0.5)
         return self.focus()
 
