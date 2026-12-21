@@ -14,7 +14,7 @@ ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "dist" / "Keytalkie"
 PYTHON = Path(sys.base_prefix)
 APP = ["app.py", "audio.py", "cleanup.py", "early.py", "home.py", "keys.py", "languages.py", "model.py",
-       "sessions.py", "settings.py", "welcome.py", "win.py", "worker.py", "icon.ico", "LICENSE"]
+       "apps.py", "settings.py", "welcome.py", "win.py", "worker.py", "icon.ico", "LICENSE"]
 SKIP_LIB = {"site-packages", "test", "idlelib", "ensurepip", "lib2to3", "turtledemo", "pydoc_data", "venv", "__pycache__"}
 SKIP_PACKAGES = ["sympy", "mpmath", "isympy.py", "bin"]  # only used by onnxruntime's developer tools
 

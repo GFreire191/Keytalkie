@@ -78,13 +78,14 @@ def run():
         CAP[0] = False; aimed = []; opened = []
         def fake_focus(session=None): aimed.append(session); on_main(front); time.sleep(.2); return None
         def fake_new(target): opened.append(target); on_main(front); time.sleep(.2); return None
-        win.focus_claude, win.open_new = fake_focus, fake_new
-        T = [{"id": f"s{i}", "kind": "session", "url": f"https://claude.ai/epitaxy/local_test{i}", "title": f"Session {i}", "keys": [0xA3, 0x70+i]} for i in range(5)] + [{"id": "n", "kind": "new", "where": "project", "project": "web-shop", "title": "New session in web-shop", "keys": [0xA3, 0x77]}]
+        import apps
+        for ap in apps.APPS.values(): ap.focus, ap.open_new = fake_focus, fake_new
+        T = [{"id": f"s{i}", "kind": "session", "url": f"https://claude.ai/epitaxy/local_test{i}", "title": f"Session {i}", "keys": [0xA3, 0x70+i]} for i in range(4)] + [{"id": "s4", "app": "codex", "kind": "session", "url": "codex://threads/01a169f6-bb4a-7af0-8a14-eec1e03278ab", "title": "Codex chat", "keys": [0xA3, 0x74]}] + [{"id": "n", "kind": "new", "where": "project", "project": "web-shop", "title": "New session in web-shop", "keys": [0xA3, 0x77]}]
         a.settings.update(dictate=[0xA2, 0x5B], claude=[0xA4, 0x5B], targets=T, mode="hold"); a.apply_settings()
         clear(); threading.Thread(target=hold, args=(0xA4, 0x5B), kwargs={"t": 1.5}).start(); wait(lambda: a.overlay.state == "listen", 60); time.sleep(.9); label = a.overlay.text
         ok = wait(lambda: text() == want); check("Claude shortcut names the session and keeps to it", ok and label.startswith("For: ") and aimed and aimed[0], label)
         for i in (0, 4):
-            clear(); aimed.clear(); hold(0xA3, 0x70+i); ok = wait(lambda: text() == want); check(f"session shortcut {i+1} of 5 goes to its own session", ok and [x["url"] for x in aimed] == [T[i]["url"]])
+            clear(); aimed.clear(); hold(0xA3, 0x70+i); ok = wait(lambda: text() == want); check(f"session shortcut {i+1} of 5 goes to its own session" + (" (Codex)" if i == 4 else ""), ok and [x["url"] for x in aimed] == [T[i]["url"]])
         clear(); aimed.clear(); threading.Thread(target=hold, args=(0xA3, 0x77)).start(); wait(lambda: a.overlay.state == "listen", 60); time.sleep(.3); label = a.overlay.text; ok = wait(lambda: text() == want); check("new-session shortcut", ok and opened == [T[5]] and not aimed, label)
         a.settings.update(dictate=[0x77], mode="both"); a.apply_settings()
         clear(); hold(0x77, t=.1); time.sleep(1.2); going = a.recording and text() == ""; hold(0x77, t=.1); check("both: click, speak, click", going and wait(lambda: text() == want))
