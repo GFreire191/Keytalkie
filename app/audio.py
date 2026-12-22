@@ -102,7 +102,8 @@ def to_16k(stereo):
 class Recorder:
     def __init__(self):
         self.level = 0.0
-        self.mic = None
+        self.mic = None         # the microphone to use; None for Windows' default. Set it at any time
+        self._opened_for = None  # the one the stream was opened for, which can be an earlier choice
         self.started = threading.Event()
         self._lock = threading.RLock()
         self._stream = None
@@ -154,6 +155,7 @@ class Recorder:
                       api["default_input_device"])
         if device < 0:
             raise RuntimeError("No microphone found.")
+        self._opened_for = self.mic
         self._stream = sd.InputStream(
             samplerate=CAPTURE_RATE, channels=min(2, sd.query_devices(device)["max_input_channels"]),
             dtype="float32", device=device, callback=self._on_audio,
@@ -170,8 +172,8 @@ class Recorder:
     # --- recording ----------------------------------------------------------
     def start(self, mic=None):
         with self._lock:
-            if mic != self.mic:
-                self.mic = mic
+            self.mic = mic
+            if self._opened_for != mic:
                 self._close()
             self._blocks, self._frames, self.level = [], 0, 0.0
             self._loudest = 0.0

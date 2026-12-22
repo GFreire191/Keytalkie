@@ -90,7 +90,7 @@ def run():
             clear(); aimed.clear(); hold(0xA3, 0x70+i); ok = wait(lambda: text() == want); check(f"session shortcut {i+1} of 5 goes to its own session" + (" (Codex)" if i == 4 else ""), ok and [x["url"] for x in aimed] == [T[i][0].url])
         clear(); aimed.clear(); threading.Thread(target=hold, args=(0xA3, 0x77)).start(); wait(lambda: a.overlay.state == "listen", 60); time.sleep(.3); label = a.overlay.text; ok = wait(lambda: text() == want); check("new-session shortcut", ok and opened == [T[5][0]] and not aimed, label)
         a.settings.give_keys("dictate", [0x77]); a.settings.change(mode="both")
-        clear(); hold(0x77, t=.1); time.sleep(1.2); going = a.recording and text() == ""; hold(0x77, t=.1); check("both: click, speak, click", going and wait(lambda: text() == want))
+        clear(); hold(0x77, t=.1); time.sleep(1.2); going = a.dictations.recording and text() == ""; hold(0x77, t=.1); check("both: click, speak, click", going and wait(lambda: text() == want))
         clear(); hold(0x77, t=1.2); check("both: hold and release", wait(lambda: text() == want)); a.settings.give_keys("dictate", [0xA2, 0x5B]); a.settings.change(mode="hold")
         clear(); aimed.clear(); hold(0xA2, 0x5B); ok = wait(lambda: text() == want); check("cursor shortcut still works", ok and not aimed)
     except Exception as x:
