@@ -1,0 +1,54 @@
+name: How it runs on my PC
+description: Tell us whether Keytalkie works on your PC, even if all went well
+title: "Works on: "
+body:
+  - type: dropdown
+    id: result
+    attributes:
+      label: Does it work?
+      options:
+        - "Yes"
+        - Partly
+        - "No"
+    validations:
+      required: true
+  - type: input
+    id: graphics
+    attributes:
+      label: Graphics card
+      description: In Task Manager, open Performance and choose GPU.
+      placeholder: NVIDIA RTX 3060, 12 GB
+    validations:
+      required: true
+  - type: dropdown
+    id: windows
+    attributes:
+      label: Windows
+      options:
+        - Windows 11
+        - Windows 10
+    validations:
+      required: true
+  - type: input
+    id: speed
+    attributes:
+      label: About how long does a sentence take to appear?
+      description: Skip the first one, which is slower because the speech model has to load.
+      placeholder: 1 second
+  - type: input
+    id: language
+    attributes:
+      label: Which languages did you speak?
+  - type: checkboxes
+    id: apps
+    attributes:
+      label: Which of these did you type into?
+      options:
+        - label: Claude
+        - label: Codex
+        - label: Cursor
+        - label: Another app
+  - type: textarea
+    id: notes
+    attributes:
+      label: Anything that was confusing, slow or wrong?

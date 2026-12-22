@@ -21,6 +21,20 @@ It's free, and your voice is turned into text on your own PC.
 
 ![The Settings window: Claude unfolded, its sessions grouped by project, some with keys and the rest offering Give it a key](docs/settings.png)
 
+## Is it for you?
+
+It's made for people who keep several AI chats going at once. If you want something else, one of these may suit you better:
+
+| | Keytalkie | [Handy](https://github.com/cjpais/Handy) | [Claude Code's own voice dictation](https://code.claude.com/docs/en/voice-dictation) |
+|---|---|---|---|
+| Best for | Talking to several AI chats from any window | Dictating into any app, on any system | Dictating inside Claude Code |
+| Where your words go | The chat whose key you hold, or your cursor | Your cursor | Claude Code's prompt, in the terminal or VS Code |
+| Where speech becomes text | Your PC | Your computer | Anthropic's servers |
+| Works on | Windows | Windows, macOS and Linux | Windows, macOS and Linux |
+| Without a good graphics card | Slow | Has a model made for that | Fine |
+
+Checked in December 2026. If something here is out of date, please open an issue.
+
 ## What you need
 
 - Windows 10 or 11, 64-bit (tested only on Windows 11)
@@ -28,7 +42,7 @@ It's free, and your voice is turned into text on your own PC.
 - About 2 GB of disk space
 - For the chat shortcuts, the app they're for: the Claude desktop app, the Codex desktop app (it comes inside the ChatGPT app on Windows), or Cursor
 
-I've only used it on one PC, with an AMD RX 5700 XT on Windows 11. If it works on yours, or doesn't, please [tell me](https://github.com/GFreire191/Keytalkie/issues).
+I've only used it on one PC, with an AMD RX 5700 XT on Windows 11. If it works on yours, or doesn't, please [tell me](https://github.com/GFreire191/Keytalkie/issues/new/choose). It takes a minute, and it's the most useful help right now.
 
 ## Install
 
@@ -104,6 +118,8 @@ The first dictation after the model has unloaded takes about 5 seconds longer, b
 | `languages.py` | The languages it can write |
 | `cleanup.py` | Removes filler words and applies your corrections |
 | `settings.py` | The Settings window |
+
+Want to help? Start with [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ### Add another chat app
 
