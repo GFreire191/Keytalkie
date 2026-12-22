@@ -73,7 +73,7 @@ def run():
         CAP[0] = True; sw = on_main(lambda: (a.open_settings(), a.settings_window)[1]); time.sleep(1)
         on_main(sw.capture, "dictate"); time.sleep(.2); hold(0xA3, 0x79, t=.2); time.sleep(.4); check("change shortcut in Settings", sorted(a.settings["dictate"]) == [0x79, 0xA3], on_main(lambda: sw.key_labels["dictate"]["text"]))
         on_main(sw.capture, "claude"); time.sleep(.2); hold(0x44, t=.1); time.sleep(.3); check("plain letter refused", a.settings["claude"] == [0xA4, 0x5B], on_main(lambda: sw.message["text"])); on_main(sw.close)
-        a.transcriber.idle_minutes = 0.05; a.transcriber.rest(); check("model unloads when idle", wait(lambda: a.transcriber.proc is None, 12))
+        a.speech.idle_minutes = 0.05; a.speech.rest(); check("model unloads when idle", wait(lambda: not a.speech.running, 12))
         import psutil; m = psutil.Process().memory_info(); check("app memory when idle", m.rss < 150e6, f"{m.rss/1e6:.0f} MB, private {m.private/1e6:.0f} MB")
         CAP[0] = False; aimed = []; opened = []
         def fake_focus(session=None): aimed.append(session); on_main(front); time.sleep(.2); return None
