@@ -93,3 +93,94 @@ class Pill:
     def hide(self):
         if not (self.now and self.now[0] == "note"):
             self.shown.append(None)
+
+
+class Window:
+    def __init__(self, exe, url="", name="", box=True, title="", buttons=()):
+        self.exe, self.url, self.name, self.box, self.title, self.buttons = exe, url, name, box, title, buttons
+        self.readable = True
+
+
+class Desktop:
+    """A pretend win.py: windows showing chats, which one is in front, and what was typed where.
+
+    links maps a link to what opening it does. Nothing really waits."""
+
+    def __init__(self, *windows):
+        self.windows = list(windows)  # front to back
+        self.links, self.opened, self.typed = {}, [], []
+        self.focused = None           # the window whose message box has the cursor
+        self.stuck = False
+        self.can_type = True
+
+    def show(self, window, url, name=""):
+        window.url, window.name = url, name
+
+    def allow_automation(self):
+        pass
+
+    def sleep(self, seconds):
+        pass
+
+    def wait_for(self, check, timeout):
+        return next(filter(None, (check() for _ in range(3))), None)
+
+    def wait_for_modifiers(self, timeout):
+        return True
+
+    # --- windows
+    def top_windows(self):
+        return list(self.windows)
+
+    def app_windows(self, exe):
+        return [w for w in self.windows if w.exe == exe]
+
+    def process_name(self, window):
+        return window.exe
+
+    def window_title(self, window):
+        return window.title
+
+    def bring_forward(self, window):
+        if self.stuck:
+            return False
+        self.windows.remove(window)
+        self.windows.insert(0, window)
+        return True
+
+    # --- what is in them
+    def documents(self, window):
+        return [{"url": window.url, "name": window.name}] if window.readable else []
+
+    def buttons(self, window):
+        return dict(window.buttons)
+
+    def press_button(self, button):
+        button()
+
+    def has_message_box(self, window):
+        return window.box
+
+    def focus_message_box(self, window):
+        if window.box and self.windows[0] is window:
+            self.focused = window
+        return self.focused is window
+
+    # --- typing and opening
+    def open_link(self, link):
+        self.opened.append(link)
+        self.links.get(link, lambda: None)()
+
+    def chord(self, *vks):
+        self.opened.append(vks)
+        self.links.get(vks, lambda: None)()
+
+    def press(self, vk):
+        self.typed.append((self.focused and self.focused.url, vk))
+        return True
+
+    def type_text(self, text):
+        """Words land in the chat that window shows at that moment."""
+        if self.can_type:
+            self.typed.append((self.focused and self.focused.url, text))
+        return self.can_type

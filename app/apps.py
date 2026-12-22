@@ -7,7 +7,9 @@ What an app needs to say:
   - how to open a saved conversation again, if it can               (can_reopen, reopen)
   - the conversations it has, for the Add dialog                    (sessions)
   - what new things a shortcut can start, and how to start them     (new_choices, open_new)
+  - whether it tells which conversation is showing                  (tells_showing)
 Typing goes into the app's message box, found through Windows' accessibility interface.
+Everything an app does on the desktop goes through self.desktop: win.py, or a pretend one in tests.
 
 None of these apps offers a public interface for this, so the details here (links, page
 names, files on disk) come from looking at each app and could change in an update.
@@ -17,11 +19,8 @@ import json
 import os
 import re
 import sqlite3
-import time
 import urllib.parse
 from pathlib import Path
-
-from _ctypes import COMError
 
 import win
 from destinations import Destination
@@ -34,26 +33,24 @@ class ChatApp:
     key = name = exe = ""
     noun = "chat"
     keys_per_chat = True  # whether a saved conversation can have its own key
+    tells_showing = True  # whether session_in can say which conversation is showing
     new_page = ""  # the "url" of the app's page for a new, empty conversation
 
+    def __init__(self, desktop=win):
+        self.desktop = desktop
+
     def windows(self):
-        return win.app_windows(self.exe)
+        return self.desktop.app_windows(self.exe)
 
     def session_in(self, hwnd):
         """The conversation a window is showing, as {"url", "title"}, or None."""
-        try:
-            return self._read_session(hwnd)
-        except COMError:  # the page changed or closed while we read it
-            return None
-
-    def _read_session(self, hwnd):
         return None
 
     def current_session(self, timeout=1.5):
         """The conversation showing in this app's window you used last, or None."""
         def look():
             return next(filter(None, map(self.session_in, self.windows())), None)
-        return win.wait_for(look, timeout) if self.windows() else None
+        return self.desktop.wait_for(look, timeout) if self.tells_showing and self.windows() else None
 
     def can_reopen(self, session):
         return False
@@ -96,12 +93,13 @@ class ChatApp:
         return None
 
     def _wait_for_page(self, url, timeout=15):
-        return win.wait_for(lambda: self.window_showing(url), timeout)
+        return self.desktop.wait_for(lambda: self.window_showing(url), timeout)
 
     def focus(self, session=None):
         """Put the cursor in the message box, opening the given conversation if needed.
 
-        Returns None, or what went wrong.
+        Without one, an app that tells which conversation is showing refuses, as a guess could put
+        words in the wrong one. Returns None, or what went wrong.
         """
         windows = self.windows()
         if not windows and not self.can_reopen(session):
@@ -111,36 +109,24 @@ class ChatApp:
             if not hwnd:
                 if not self.can_reopen(session):
                     return f"{self.name} is showing something else now."
-                win.press(0xE8)  # lets the window that opens come to the front
                 self.reopen(session)
                 hwnd = self._wait_for_page(session["url"], 15 if not windows else 8)
                 if not hwnd:
                     return f"Couldn't open that {self.noun}."
-                time.sleep(0.4)  # the old message box can linger for a moment
+                self.desktop.sleep(0.4)  # the old message box can linger for a moment
+        elif self.tells_showing:
+            return f"Couldn't tell which {self.noun} you meant."
         else:
             # The window you used last that has a message box; Cursor's editor windows may not.
-            hwnd = next((h for h in windows if win.message_box(h) is not None), windows[0])
-        if not win.bring_forward(hwnd):
+            hwnd = next((h for h in windows if self.desktop.has_message_box(h)), windows[0])
+        if not self.desktop.bring_forward(hwnd):
             return f"Windows wouldn't switch to {self.name}."
 
-        end = time.monotonic() + 6
-        while time.monotonic() < end:
-            try:
-                box = win.message_box(hwnd)
-                if box is not None:
-                    if not box.CurrentHasKeyboardFocus:
-                        box.SetFocus()
-                    time.sleep(0.12)
-                    # Look it up again: while a page loads, the box can be swapped for a new one.
-                    box = win.message_box(hwnd)
-                    if box is not None and box.CurrentHasKeyboardFocus:
-                        if session and (self.session_in(hwnd) or {}).get("url") != session["url"]:
-                            return f"{self.name} switched to another {self.noun}."
-                        return None
-            except COMError:  # the box vanished while we looked at it
-                pass
-            time.sleep(0.1)
-        return f"Couldn't click into {self.name}'s message box."
+        if not self.desktop.wait_for(lambda: self.desktop.focus_message_box(hwnd), 6):
+            return f"Couldn't click into {self.name}'s message box."
+        if session and (self.session_in(hwnd) or {}).get("url") != session["url"]:
+            return f"{self.name} switched to another {self.noun}."
+        return None
 
 
 class Claude(ChatApp):
@@ -155,8 +141,8 @@ class Claude(ChatApp):
     NEW_IN = "New session in "
     new_page = NEW_PAGES["code"][1]
 
-    def _read_session(self, hwnd):
-        for d in win.documents(hwnd):
+    def session_in(self, hwnd):
+        for d in self.desktop.documents(hwnd):
             url = d["url"].split("?")[0].split("#")[0]
             if url.startswith("https://claude.ai/"):
                 title = re.sub(r"\s+[-\u2013\u2014]\s+Claude( Code)?$", "", d["name"]).strip()
@@ -168,7 +154,7 @@ class Claude(ChatApp):
         return bool(session and re.fullmatch(r"https://claude\.ai/(epitaxy|chat)/[\w-]{8,}", session["url"]))
 
     def reopen(self, session):
-        os.startfile("claude://" + session["url"].removeprefix("https://"))
+        self.desktop.open_link("claude://" + session["url"].removeprefix("https://"))
 
     def sessions(self):
         """Claude Code sessions, from the Claude app's own files, without archived ones."""
@@ -186,15 +172,7 @@ class Claude(ChatApp):
         return sorted(found.values(), key=lambda s: -s["used"])
 
     def _project_buttons(self, hwnd):
-        found = {}
-        for b in win.find_all(hwnd, "UIA_ButtonControlTypeId")[0]:
-            try:
-                name = b.CurrentName or ""
-            except COMError:
-                continue
-            if name.startswith(self.NEW_IN):
-                found.setdefault(name, b)
-        return found
+        return {name: b for name, b in self.desktop.buttons(hwnd).items() if name.startswith(self.NEW_IN)}
 
     def projects(self):
         """The projects and environments in Claude's sidebar, as on its "New session in" buttons."""
@@ -219,17 +197,16 @@ class Claude(ChatApp):
                     break
             else:
                 return "That project isn't in Claude's sidebar."
-            if not win.bring_forward(hwnd):
+            if not self.desktop.bring_forward(hwnd):
                 return "Windows wouldn't switch to Claude."
-            win.invoke(button)
+            self.desktop.press_button(button)
             page = self.NEW_PAGES["code"][1]
         else:
             link, page = self.NEW_PAGES[destination.where]
-            win.press(0xE8)  # lets the window that opens come to the front
-            os.startfile(link)
+            self.desktop.open_link(link)
         if not self._wait_for_page(page):
             return "Claude didn't open a new session."
-        time.sleep(0.5)  # the previous page's box or project can linger for a moment
+        self.desktop.sleep(0.5)  # the previous page's box or project can linger for a moment
         return self.focus({"url": page, "title": ""})
 
 
@@ -267,8 +244,8 @@ class Codex(ChatApp):
                  "folder": (cwd or "").removeprefix("\\\\?\\"), "used": used or 0}
                 for id_, name, title, cwd, used in rows]
 
-    def _read_session(self, hwnd):
-        for d in win.documents(hwnd):
+    def session_in(self, hwnd):
+        for d in self.desktop.documents(hwnd):
             if not d["url"].startswith("app://"):
                 continue
             title = d["name"].strip()
@@ -283,7 +260,7 @@ class Codex(ChatApp):
         return bool(session and re.fullmatch(re.escape(self.PREFIX) + r"[0-9a-f-]{36}", session["url"]))
 
     def reopen(self, session):
-        os.startfile(session["url"])
+        self.desktop.open_link(session["url"])
 
     def _roots(self):
         """{project name: its folder}, from Codex's own files."""
@@ -318,11 +295,10 @@ class Codex(ChatApp):
             if not folder:
                 return "That project isn't in Codex anymore."
             link += "?path=" + urllib.parse.quote(folder)
-        win.press(0xE8)  # lets the window that opens come to the front
-        os.startfile(link)
+        self.desktop.open_link(link)
         if not self._wait_for_page(self.new_page):
             return "Codex didn't open a new chat."
-        time.sleep(0.5)  # the previous chat's box can linger for a moment
+        self.desktop.sleep(0.5)  # the previous chat's box can linger for a moment
         return self.focus({"url": self.new_page, "title": ""})
 
 
@@ -330,10 +306,11 @@ class Cursor(ChatApp):
     """Cursor's chat. New chats open in its Agents window, using Cursor's own keys rather than
     its cursor:// links, which not every install registers with Windows."""
     key, name, exe = "cursor", "Cursor", "cursor.exe"
+    tells_showing = False
     keys_per_chat = False  # Cursor has no way for other apps to open a chosen local chat
 
     def _agents_window(self):
-        return next((h for h in self.windows() if win.window_title(h).endswith("Agents")), None)
+        return next((h for h in self.windows() if self.desktop.window_title(h).endswith("Agents")), None)
 
     def new_choices(self, projects):
         return [(self._new("chat", "New Cursor chat"), "in its Agents window")]
@@ -347,16 +324,16 @@ class Cursor(ChatApp):
             return "The Cursor app isn't open."
         hwnd = self._agents_window()
         if not hwnd:
-            if not win.bring_forward(windows[0]):
+            if not self.desktop.bring_forward(windows[0]):
                 return "Windows wouldn't switch to Cursor."
-            win.chord(0x11, 0x12, 0x4E)  # Ctrl+Alt+N: Cursor's key for its Agents window
-            hwnd = win.wait_for(self._agents_window, 10)
+            self.desktop.chord(0x11, 0x12, 0x4E)  # Ctrl+Alt+N: Cursor's key for its Agents window
+            hwnd = self.desktop.wait_for(self._agents_window, 10)
             if not hwnd:
                 return "Cursor didn't open its Agents window."
-        if not win.bring_forward(hwnd):
+        if not self.desktop.bring_forward(hwnd):
             return "Windows wouldn't switch to Cursor."
-        win.chord(0x11, 0x4E)  # Ctrl+N: Cursor's key for a new chat
-        time.sleep(0.5)
+        self.desktop.chord(0x11, 0x4E)  # Ctrl+N: Cursor's key for a new chat
+        self.desktop.sleep(0.5)
         return self.focus()
 
 

@@ -6,6 +6,7 @@ import unittest
 from pathlib import Path
 
 import fakes
+import apps
 from dictation import Dictations
 from destinations import Destination
 from fakes import wait
@@ -257,6 +258,48 @@ class DictationTest(unittest.TestCase):
         first.head_start.thread.join(2)
         self.assertFalse(first.head_start.thread.is_alive())
         self.d.post("cancel")
+
+
+
+class RightChat(unittest.TestCase):
+    """Dictations into the real Claude and Cursor classes, on a pretend desktop."""
+
+    def dictate(self, app, desktop, meanwhile):
+        settings = Settings(Path(tempfile.mkdtemp()) / "settings.json")
+        pill = fakes.Pill()
+        d = Dictations(settings, fakes.Recorder(), fakes.Speech("hi"), pill, desktop=desktop, chat_app=lambda key: app)
+        d.post("start", app.key)
+        self.assertTrue(wait(lambda: d._now and d._now.known.is_set()))
+        meanwhile()
+        time.sleep(0.32)
+        d.post("stop")
+        self.assertTrue(wait(lambda: pill.shown[-1] is None and len(pill.shown) > 1 or pill.now[0] == "note"))
+        return pill.now
+
+    def setUp(self):
+        self.router = fakes.Window("claude.exe", "https://claude.ai/epitaxy/local_router1", "Router - Claude")
+        self.site = fakes.Window("claude.exe", "https://claude.ai/epitaxy/local_website", "Website - Claude")
+        self.desktop = fakes.Desktop(self.router, self.site)
+
+    def test_switching_while_you_speak(self):
+        self.assertIsNone(self.dictate(apps.Claude(self.desktop), self.desktop,
+                                       lambda: self.desktop.bring_forward(self.site)))
+        self.assertEqual(self.desktop.typed, [(self.router.url, "hi ")])
+
+    def test_not_knowing_the_chat_types_nothing(self):
+        self.router.readable = self.site.readable = False
+
+        def readable_again():
+            self.router.readable = self.site.readable = True
+            self.desktop.bring_forward(self.site)
+        note = self.dictate(apps.Claude(self.desktop), self.desktop, readable_again)
+        self.assertEqual(note, ("note", "Couldn't tell which session you meant." + COPY))
+        self.assertEqual(self.desktop.typed, [])
+
+    def test_cursor_types_into_the_one_showing(self):
+        self.desktop.windows = [fakes.Window("cursor.exe", "chat")]
+        self.assertIsNone(self.dictate(apps.Cursor(self.desktop), self.desktop, lambda: None))
+        self.assertEqual(self.desktop.typed, [("chat", "hi ")])
 
 
 if __name__ == "__main__":
