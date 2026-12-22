@@ -83,7 +83,7 @@ The first dictation after the model has unloaded takes about 5 seconds longer, b
 - **Your voice stays on your PC.** Once installed, the app doesn't send audio or text anywhere itself. Words typed into Claude, Codex, Cursor or another app are handled by that app as usual.
 - **Nothing you say is saved.** The log, `.keytalkie\log.txt` in your user folder, holds only times and errors, such as why a dictation couldn't reach an app. Your last dictation is kept in memory until you quit, so you can copy it.
 - **The microphone** captures sound only while you're dictating.
-- **Your keyboard:** to notice your shortcuts in any app, it has to see every key press. It doesn't record them. The code is in [keys.py](keys.py) and [win.py](win.py).
+- **Your keyboard:** to notice your shortcuts in any app, it has to see every key press. It doesn't record them. The code is in [keys.py](app/keys.py) and [win.py](app/win.py).
 - **The chat apps' files:** to list your Claude sessions and Codex chats and projects, it reads their names, folders and dates from those apps' files on your PC. It never changes them.
 
 ## Limits
@@ -106,6 +106,8 @@ The first dictation after the model has unloaded takes about 5 seconds longer, b
 
 ## How it works
 
+The code is in [app](app), which both installers copy whole, so a new file there needs no other change.
+
 | File | Job |
 |---|---|
 | `app.py` | Connects everything: recording, writing, the indicator and the tray icon |
@@ -123,7 +125,7 @@ Want to help? Start with [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ### Add another chat app
 
-Everything Keytalkie knows about a chat app is one class in [apps.py](apps.py). To support another Electron app, such as Windsurf:
+Everything Keytalkie knows about a chat app is one class in [apps.py](app/apps.py). To support another Electron app, such as Windsurf:
 
 1. Write a class like `Codex` or `Cursor` and add it to `APPS`. Set `exe`, `name` and `noun`, then fill in what the app allows:
    - `session_in` says which chat a window shows.
@@ -131,7 +133,7 @@ Everything Keytalkie knows about a chat app is one class in [apps.py](apps.py). 
    - `sessions` and `projects` list chats and projects, read from the app's files without changing them.
    - `new_choices` and `open_new` start a new chat.
 2. Leave out what the app can't do: the defaults turn those features off for it.
-3. Add a setting for its "chat showing" key to `DEFAULTS` in `app.py`, and tests to `tests/test_logic.py`.
+3. Add a setting for its "chat showing" key to `DEFAULTS` in `app.py`, and tests to `tests/test_apps.py`.
 
 Typing goes into the app's message box, found through Windows' accessibility interface. Claude, Codex and Cursor all build theirs with ProseMirror, so `win.message_box` finds them without app-specific code. To see what an app exposes, Windows' free Accessibility Insights tool shows its tree.
 
@@ -150,7 +152,7 @@ powershell -ExecutionPolicy Bypass -File .\install.ps1
 Run these from the `Keytalkie` folder:
 
 ```powershell
-& "$HOME\.keytalkie\venv\Scripts\python.exe" tests\test_logic.py
+& "$HOME\.keytalkie\venv\Scripts\python.exe" -m unittest discover tests
 ```
 
 `tests\e2e.py` tests the whole app by pressing real keys and typing into a test window, so quit Keytalkie and leave the PC alone while it runs. It needs `psutil`, and a clip that you make first with `tests\make_clip.ps1`:

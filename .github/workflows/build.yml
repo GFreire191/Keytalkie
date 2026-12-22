@@ -20,7 +20,7 @@ jobs:
       - name: Install packages
         run: pip install -r requirements.txt
       - name: Test
-        run: python tests/test_logic.py
+        run: python -m unittest discover tests
       - name: Pick the version
         shell: bash
         run: |
