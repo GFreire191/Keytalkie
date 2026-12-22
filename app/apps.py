@@ -24,6 +24,7 @@ from pathlib import Path
 from _ctypes import COMError
 
 import win
+from destinations import Destination
 
 LOCAL = Path(os.environ.get("LOCALAPPDATA", ""))
 NO_PROJECT = "No project"
@@ -69,18 +70,21 @@ class ChatApp:
         return []
 
     def new_choices(self, projects):
-        """[(settings for a "new" shortcut, title, note)] that this app offers."""
+        """[(Destination for a new conversation, note)] that this app offers."""
         return []
 
     def group_names(self, sessions):
         """{url: the project each conversation belongs to}, for grouping them in Settings."""
         return {s["url"]: os.path.basename(s["folder"].rstrip("\\/")) or NO_PROJECT for s in sessions}
 
-    def new_group(self, settings):
-        """The project a "new" shortcut belongs to. Claude names remote ones "HomeLAB · server"."""
-        return (settings.get("project") or "").split(" \u00b7 ")[0] or NO_PROJECT
+    def _new(self, where, title, project=None):
+        return Destination("new", self.key, title, where=where, project=project)
 
-    def open_new(self, target):
+    def new_group(self, destination):
+        """The project a new conversation belongs to. Claude names remote ones "HomeLAB · server"."""
+        return (destination.project or "").split(" \u00b7 ")[0] or NO_PROJECT
+
+    def open_new(self, destination):
         """Open a new, empty conversation with the cursor in its box. Returns None, or what went wrong."""
         return f"{self.name} can't start new {self.noun}s yet."
 
@@ -201,16 +205,16 @@ class Claude(ChatApp):
         return []
 
     def new_choices(self, projects):
-        return [*(({"where": "project", "project": p}, f"New session in {p}", "") for p in projects),
-                ({"where": "code"}, "New Claude Code session", "wherever I last worked"),
-                ({"where": "chat"}, "New Claude chat", "")]
+        return [*((self._new("project", f"New session in {p}", p), "") for p in projects),
+                (self._new("code", "New Claude Code session"), "wherever I last worked"),
+                (self._new("chat", "New Claude chat"), "")]
 
-    def open_new(self, target):
-        if target["where"] == "project":
+    def open_new(self, destination):
+        if destination.where == "project":
             if not self.windows():
                 return "The Claude app isn't open."
             for hwnd in self.windows():
-                button = self._project_buttons(hwnd).get(self.NEW_IN + target["project"])
+                button = self._project_buttons(hwnd).get(self.NEW_IN + destination.project)
                 if button is not None:
                     break
             else:
@@ -220,7 +224,7 @@ class Claude(ChatApp):
             win.invoke(button)
             page = self.NEW_PAGES["code"][1]
         else:
-            link, page = self.NEW_PAGES[target["where"]]
+            link, page = self.NEW_PAGES[destination.where]
             win.press(0xE8)  # lets the window that opens come to the front
             os.startfile(link)
         if not self._wait_for_page(page):
@@ -304,13 +308,13 @@ class Codex(ChatApp):
         return found
 
     def new_choices(self, projects):
-        return [*(({"where": "project", "project": p}, f"New Codex chat in {p}", "") for p in projects),
-                ({"where": "chat"}, "New Codex chat", "")]
+        return [*((self._new("project", f"New Codex chat in {p}", p), "") for p in projects),
+                (self._new("chat", "New Codex chat"), "")]
 
-    def open_new(self, target):
+    def open_new(self, destination):
         link = self.new_page
-        if target["where"] == "project":
-            folder = self._roots().get(target["project"])
+        if destination.where == "project":
+            folder = self._roots().get(destination.project)
             if not folder:
                 return "That project isn't in Codex anymore."
             link += "?path=" + urllib.parse.quote(folder)
@@ -332,12 +336,12 @@ class Cursor(ChatApp):
         return next((h for h in self.windows() if win.window_title(h).endswith("Agents")), None)
 
     def new_choices(self, projects):
-        return [({"where": "chat"}, "New Cursor chat", "in its Agents window")]
+        return [(self._new("chat", "New Cursor chat"), "in its Agents window")]
 
-    def new_group(self, settings):
+    def new_group(self, destination):
         return "New chats"
 
-    def open_new(self, target):
+    def open_new(self, destination):
         windows = self.windows()
         if not windows:
             return "The Cursor app isn't open."

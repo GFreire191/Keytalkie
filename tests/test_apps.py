@@ -2,6 +2,7 @@ import unittest
 from pathlib import Path
 
 import source  # noqa: F401  (finds the app's code)
+from destinations import Destination
 
 
 class ChatApps(unittest.TestCase):
@@ -40,9 +41,9 @@ class ChatApps(unittest.TestCase):
         os.startfile, win.press = opened.append, lambda vk: True; self.codex._wait_for_page = lambda url: 1; self.codex.focus = lambda s=None: None
         try:
             self.assertEqual(self.codex.projects(), ["Home Lab"])
-            self.codex.open_new({"where": "chat"}); self.codex.open_new({"where": "project", "project": "Home Lab"})
+            for to, _ in reversed(self.codex.new_choices(["Home Lab"])): self.codex.open_new(to)
             self.assertEqual(opened, ["codex://threads/new", "codex://threads/new?path=C%3A%5CLab%20Folder"])
-            self.assertTrue(self.codex.open_new({"where": "project", "project": "Gone"}))
+            self.assertTrue(self.codex.open_new(Destination("new", "codex", where="project", project="Gone")))
         finally: os.startfile, win.press, _ = was
     def test_claude_reopens_only_saved_sessions(self):
         c = self.apps.APPS["claude"]

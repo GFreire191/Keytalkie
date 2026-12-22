@@ -1,6 +1,5 @@
 """Keytalkie: hold a shortcut, speak, and the words appear where your cursor is."""
 import ctypes
-import json
 import logging
 import os
 import queue
@@ -8,7 +7,6 @@ import sys
 import threading
 import time
 import tkinter as tk
-import uuid
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 from tkinter import font as tkfont
@@ -31,62 +29,14 @@ import model
 import speech
 import welcome
 import win
-from settings import SettingsWindow
+from settings import Settings
+from settings_window import SettingsWindow
 
 HERE = Path(__file__).resolve().parent
 HOME = home.folder()
 SETTINGS = HOME / "settings.json"
 APP = "Keytalkie"
-DEFAULTS = {
-    "dictate": [0xA2, 0x5B],   # Left Ctrl + Left Win
-    "claude": [0xA4, 0x5B],    # Left Alt + Left Win
-    "codex": [],               # type into the chat showing in Codex; no keys until you choose
-    "cursor": [],              # the same for Cursor
-    # Any number of your own shortcuts. Each has "id", "keys", "title" and "app"
-    # ("claude", "codex" or "cursor"; missing means Claude), plus
-    #   "kind": "session" and "url", or
-    #   "kind": "new" and "where": "code" / "chat", or "project" and "project" (its name)
-    "targets": [],
-    "mode": "hold",
-    "mic": None,
-    "languages": None,         # codes of the languages you speak; None until first worked out
-    "auto_send": False,
-    "remove_fillers": True,
-    "idle_minutes": 5,
-    "corrections": {"cloud code": "Claude Code"},
-}
 log = logging.getLogger("keytalkie")  # never logs what you say
-
-
-def load_settings():
-    settings = dict(DEFAULTS)
-    try:
-        settings.update(json.loads(SETTINGS.read_text(encoding="utf-8")))
-    except FileNotFoundError:
-        pass
-    except (OSError, ValueError):
-        log.exception("settings unreadable, using defaults")
-    # Older versions offered English, Portuguese or both.
-    language = settings.pop("language", None)
-    if not settings["languages"]:
-        settings["languages"] = {"??": ["en", "pt"], None: None}.get(language, [language]) or languages.from_windows()
-    # Before there could be many, there was one chosen session.
-    keys_, session = settings.pop("chosen", []), settings.pop("chosen_session", None)
-    if session:
-        settings["targets"] = [*settings["targets"], {
-            "id": new_id(), "kind": "session", "url": session["url"], "title": session["title"], "keys": keys_}]
-        save_settings(settings)
-    return settings
-
-
-def new_id():
-    return uuid.uuid4().hex[:8]
-
-
-def save_settings(settings):
-    temp = SETTINGS.with_suffix(".tmp")
-    temp.write_text(json.dumps(settings, indent=2, ensure_ascii=False), encoding="utf-8")
-    temp.replace(SETTINGS)
 
 
 class Overlay:
@@ -177,7 +127,7 @@ class Overlay:
 
 class App:
     def __init__(self, show_settings):
-        self.settings = load_settings()
+        self.settings = Settings(SETTINGS)
         self.root = tk.Tk()
         self.root.withdraw()
         self.root.title(APP)
@@ -190,7 +140,7 @@ class App:
         self.events = queue.SimpleQueue()
         self.jobs = queue.SimpleQueue()
         self.recorder = audio.Recorder()
-        self.speech = speech.SpeechHelper(self.settings["idle_minutes"], lambda: self.note(
+        self.speech = speech.SpeechHelper(self.settings.idle_minutes, lambda: self.note(
             "No suitable graphics card, so writing will be slow."))
         self.overlay = Overlay(self.root, lambda: self.recorder.level)
         self.last_text = ""
@@ -206,13 +156,14 @@ class App:
         self.hook.start()
         self.hook.ready.wait(5)
         self.apply_settings()
-        self.recorder.mic = self.settings["mic"]
+        self.settings.on_change = self.apply_settings
+        self.recorder.mic = self.settings.mic
         threading.Thread(target=self.recorder.watch, daemon=True, name="microphone").start()
         threading.Thread(target=self._control, daemon=True, name="control").start()
         threading.Thread(target=self._write, daemon=True, name="writer").start()
         self._tray()
         self.model_ready = model.ready()
-        if not self.model_ready or show_settings:
+        if not self.model_ready or show_settings or self.settings.is_new or self.settings.problem:
             self.root.after(200, self.open_settings)
         if not self.hook.ok:
             self.note("Couldn't watch the keyboard. Try restarting the app.")
@@ -235,23 +186,13 @@ class App:
 
     def apply_settings(self):
         s = self.settings
-        self.matcher.configure(self.bindings(), s["mode"])
-        self.speech.idle_minutes = s["idle_minutes"]
+        bindings = {shortcut.id: shortcut.keys for shortcut in s.shortcuts}
+        self.matcher.configure(bindings, s.mode)
+        self.speech.idle_minutes = s.idle_minutes
         if not self.recording:
-            self.recorder.mic = s["mic"]
+            self.recorder.mic = s.mic
         if self.hook.native_id:
-            self.hook.watch_mouse(bool(keys.MOUSE & {k for combo in self.bindings().values() for k in combo}))
-
-    def change_settings(self, changes):
-        self.settings = {**self.settings, **changes}
-        save_settings(self.settings)
-        self.apply_settings()
-
-    def bindings(self):
-        """{shortcut name: keys}. Your own shortcuts go by their id."""
-        s = self.settings
-        return {"dictate": s["dictate"], **{key: s[key] for key in apps.APPS},
-                **{t["id"]: t["keys"] for t in s["targets"]}}
+            self.hook.watch_mouse(bool(keys.MOUSE & {k for combo in bindings.values() for k in combo}))
 
     def _on_key_event(self, kind, value):
         """Called inside the key hook, so it must return at once."""
@@ -275,7 +216,7 @@ class App:
                         self.matcher.reset()
                         self.note("The speech model isn't downloaded yet.")
                         continue
-                    self.recorder.start(self.settings["mic"])  # first, so no speech is missed
+                    self.recorder.start(self.settings.mic)  # first, so no speech is missed
                     self.recording = True
                     self.speech.prepare()
                     self.head_start = early.HeadStart(self.recorder, self._transcribe, self._space)
@@ -292,7 +233,7 @@ class App:
                     if when - began < 0.3:
                         self._finish()
                         self.speech.rest()
-                        self.note("Hold the keys while you speak." if self.settings["mode"] == "hold"
+                        self.note("Hold the keys while you speak." if self.settings.mode == "hold"
                                   else "That was too quick. Try again.")
                         continue
                     self.recorder.wait_for_quiet()
@@ -314,9 +255,9 @@ class App:
 
     def _transcribe(self, samples):
         """Tidied text. Each stretch is tidied by the rules of its own language."""
-        parts = self.speech.transcribe(samples, self.settings["languages"])
+        parts = self.speech.transcribe(samples, self.settings.languages)
         self.last_language = parts[-1][1]
-        tidy = [cleanup.clean(text, language, self.settings["remove_fillers"]) for text, language in parts]
+        tidy = [cleanup.clean(text, language, self.settings.remove_fillers) for text, language in parts]
         return self._space().join(t for t in tidy if t)
 
     def _space(self):
@@ -330,14 +271,12 @@ class App:
 
     def _aim(self, name):
         """Fix where the words are going, and show it."""
-        target = next((t for t in self.settings["targets"] if t["id"] == name), None)
-        kind = target["kind"] if target else "dictate" if name == "dictate" else "showing"
-        self.aim = aim = {"kind": kind, "target": target,
-                          "app": apps.get(target.get("app") if target else name),
-                          "session": target if kind == "session" else None,
+        to = self.settings.shortcut(name).destination
+        self.aim = aim = {"to": to, "app": apps.get(to.app),
+                          "session": {"url": to.url, "title": to.title} if to.kind == "chat" else None,
                           "known": threading.Event()}
         self.on_ui(self.overlay.show, "listen", self._label(aim))
-        if kind == "showing":
+        if to.kind == "showing":
             threading.Thread(target=self._look_up_session, args=(aim,), daemon=True).start()
         else:
             aim["known"].set()
@@ -360,10 +299,10 @@ class App:
 
     @staticmethod
     def _label(aim):
-        if aim["kind"] == "dictate":
+        if aim["to"].kind == "cursor":
             return "Listening"
-        if aim["kind"] == "new":
-            return aim["target"]["title"]
+        if aim["to"].kind == "new":
+            return aim["to"].title
         title = (aim["session"] or {}).get("title")
         return f"For: {title}" if title else f"For {aim['app'].name}"
 
@@ -376,7 +315,7 @@ class App:
             problem = None
             try:
                 heard, reused = get_text()
-                text = cleanup.apply_corrections(heard, self.settings["corrections"])
+                text = cleanup.apply_corrections(heard, self.settings.corrections)
                 log.info("%.1fs of speech: text ready %.2fs after stopping%s", seconds,
                          time.perf_counter() - began, " (head start)" if reused else "")
                 if not text:
@@ -386,7 +325,7 @@ class App:
                     win.wait_for_modifiers(600)
                     problem = self._deliver(aim, text)
                     if problem:
-                        log.info("not delivered (%s, %s): %s", aim["kind"], aim["app"].key, problem)  # never the words
+                        log.info("not delivered (%s, %s): %s", aim["to"].kind, aim["app"].key, problem)  # never the words
                         problem += " Use Copy last dictation."
             except Exception:
                 log.exception("writing failed")
@@ -399,18 +338,18 @@ class App:
 
     def _deliver(self, aim, text):
         """Put the text where it belongs. Returns None, or what went wrong."""
-        if aim["kind"] == "new":
-            problem = aim["app"].open_new(aim["target"])
+        if aim["to"].kind == "new":
+            problem = aim["app"].open_new(aim["to"])
             if problem:
                 return problem
-        elif aim["kind"] != "dictate":
+        elif aim["to"].kind != "cursor":
             aim["known"].wait(3)
             problem = aim["app"].focus(aim["session"])
             if problem:
                 return problem
         if not win.type_text(text + self._space()):
             return "Couldn't type here."
-        if aim["kind"] in ("showing", "session") and self.settings["auto_send"]:
+        if aim["to"].kind in ("showing", "chat") and self.settings.auto_send:
             time.sleep(0.15)
             win.press(0x0D)
         return None
@@ -514,10 +453,7 @@ def main():
         ctypes.windll.shcore.SetProcessDpiAwareness(2)
     except (AttributeError, OSError):
         pass
-    first_run = not SETTINGS.exists()
-    app = App(show_settings=first_run or "--quiet" not in sys.argv)
-    if first_run:
-        save_settings(app.settings)
+    app = App(show_settings="--quiet" not in sys.argv)
 
     def wait_for_second_launch():
         while k32.WaitForSingleObject(event, -1) == 0:
