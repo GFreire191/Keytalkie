@@ -1,7 +1,7 @@
 """Drives the real app with a recorded clip instead of the microphone."""
 import ctypes, sys, tempfile, threading, time, tkinter as tk, wave
 from pathlib import Path
-sys.path.insert(0, str(Path(__file__).parent.parent))
+sys.path.insert(0, str(Path(__file__).parent.parent/"app"))
 import app as A, win, audio, logging
 import numpy as np
 logging.basicConfig(level=logging.INFO)

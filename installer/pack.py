@@ -13,8 +13,6 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "dist" / "Keytalkie"
 PYTHON = Path(sys.base_prefix)
-APP = ["app.py", "audio.py", "cleanup.py", "early.py", "home.py", "keys.py", "languages.py", "model.py",
-       "apps.py", "settings.py", "welcome.py", "win.py", "worker.py", "icon.ico", "LICENSE"]
 SKIP_LIB = {"site-packages", "test", "idlelib", "ensurepip", "lib2to3", "turtledemo", "pydoc_data", "venv", "__pycache__"}
 SKIP_PACKAGES = ["sympy", "mpmath", "isympy.py", "bin"]  # only used by onnxruntime's developer tools
 
@@ -41,9 +39,8 @@ def main():
         shutil.rmtree(target) if target.is_dir() else target.unlink(missing_ok=True)
     # Use only what's in this folder, whatever other Pythons the PC has.
     (runtime / f"{version}._pth").write_text("Lib\nDLLs\nLib\\site-packages\n..\\app\n")
-    (OUT / "app").mkdir()
-    for name in APP:
-        shutil.copy2(ROOT / name, OUT / "app")
+    shutil.copytree(ROOT / "app", OUT / "app", ignore=shutil.ignore_patterns("__pycache__"))
+    shutil.copy2(ROOT / "LICENSE", OUT / "app")
     # Windows' automation interface is normally described on first use; do it now.
     subprocess.check_call([str(runtime / "python.exe"), "-c", "import win; win._automation()"])
     compileall.compile_dir(OUT, quiet=2, workers=0, stripdir=str(OUT),

@@ -11,9 +11,9 @@ if ((Test-Path $old) -and -not (Test-Path $root)) { Move-Item -LiteralPath $old 
 $app = Join-Path $root 'app'
 $py = Join-Path $root 'venv\Scripts\python.exe'
 New-Item -ItemType Directory -Force $app | Out-Null
-foreach ($f in 'app.py','audio.py','cleanup.py','early.py','home.py','keys.py','languages.py','model.py','apps.py','settings.py','welcome.py','win.py','worker.py','requirements.txt','icon.ico') {
-    Copy-Item -LiteralPath (Join-Path $PSScriptRoot $f) -Destination $app -Force
-}
+Remove-Item (Join-Path $app '*.py') -Force  # so files dropped from the app don't linger
+Copy-Item (Join-Path $PSScriptRoot 'app\*') -Destination $app -Recurse -Force -Exclude '__pycache__'
+Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'requirements.txt') -Destination $app -Force
 if (-not (Test-Path $py)) {
     uv venv --python 3.12 (Join-Path $root 'venv')
     if ($LASTEXITCODE) { throw 'Setting up Python failed.' }
