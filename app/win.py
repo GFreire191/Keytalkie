@@ -1,4 +1,8 @@
-"""Windows plumbing: global key hook, typing text, and finding windows and their chat boxes."""
+"""Windows plumbing: global key hook, typing text, and finding windows and their chat boxes.
+
+apps.py and dictation.py take this module as their "desktop". The tests give them a pretend one
+(tests/fakes.py), so a function they start to use needs a match there.
+"""
 import ctypes
 import ctypes.wintypes as wt
 import os
@@ -281,13 +285,27 @@ def find_all(hwnd, control_type):
 
 
 def documents(hwnd):
-    """The web pages in a window, as [{"url", "name"}]."""
-    found, U = find_all(hwnd, "UIA_DocumentControlTypeId")
-    return [{"url": str(d.GetCurrentPropertyValue(U.UIA_ValueValuePropertyId) or ""), "name": d.CurrentName or ""}
-            for d in found]
+    """The web pages in a window, as [{"url", "name"}]. Empty if it changed or closed while we read it."""
+    try:
+        found, U = find_all(hwnd, "UIA_DocumentControlTypeId")
+        return [{"url": str(d.GetCurrentPropertyValue(U.UIA_ValueValuePropertyId) or ""), "name": d.CurrentName or ""}
+                for d in found]
+    except COMError:
+        return []
 
 
-def message_box(hwnd):
+def buttons(hwnd):
+    """{name: the button, for press_button}. The first one counts if several share a name."""
+    found = {}
+    for b in find_all(hwnd, "UIA_ButtonControlTypeId")[0]:
+        try:
+            found.setdefault(b.CurrentName or "", b)
+        except COMError:  # it went away while we looked
+            continue
+    return found
+
+
+def _message_box(hwnd):
     """The chat box in a window. Claude, Codex and Cursor all build theirs with ProseMirror."""
     try:
         boxes = [b for b in find_all(hwnd, "UIA_EditControlTypeId")[0]
@@ -298,9 +316,38 @@ def message_box(hwnd):
     return next((b for b in boxes if b.CurrentHasKeyboardFocus), boxes[0] if boxes else None)
 
 
-def invoke(element):
+def has_message_box(hwnd):
+    return _message_box(hwnd) is not None
+
+
+def focus_message_box(hwnd):
+    """Put the cursor in a window's chat box. Returns whether it is there."""
+    try:
+        box = _message_box(hwnd)
+        if box is None:
+            return False
+        if not box.CurrentHasKeyboardFocus:
+            box.SetFocus()
+        time.sleep(0.12)
+        # Look it up again: while a page loads, the box can be swapped for a new one.
+        box = _message_box(hwnd)
+        return box is not None and bool(box.CurrentHasKeyboardFocus)
+    except COMError:  # the box vanished while we looked at it
+        return False
+
+
+def press_button(button):
     _, U = _automation()
-    element.GetCurrentPattern(U.UIA_InvokePatternId).QueryInterface(U.IUIAutomationInvokePattern).Invoke()
+    button.GetCurrentPattern(U.UIA_InvokePatternId).QueryInterface(U.IUIAutomationInvokePattern).Invoke()
+
+
+def open_link(link):
+    """Open a link in whichever app it belongs to."""
+    press(0xE8)  # lets the window that opens come to the front
+    os.startfile(link)
+
+
+sleep = time.sleep
 
 
 def wait_for(check, timeout):

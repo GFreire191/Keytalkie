@@ -134,10 +134,11 @@ Everything Keytalkie knows about a chat app is one class in [apps.py](app/apps.p
    - `can_reopen` and `reopen` open a chosen chat, usually through the app's own link.
    - `sessions` and `projects` list chats and projects, read from the app's files without changing them.
    - `new_choices` and `open_new` start a new chat.
+   - `tells_showing` is `False` if it can't say which chat is showing. Then its key types into whichever one is.
 2. Leave out what the app can't do: the defaults turn those features off for it.
-3. Add tests to `tests/test_apps.py`. Its "chat showing" key appears in Settings by itself.
+3. Add tests to `tests/test_apps.py`, using the pretend desktop in `tests/fakes.py`. Its "chat showing" key appears in Settings by itself.
 
-Typing goes into the app's message box, found through Windows' accessibility interface. Claude, Codex and Cursor all build theirs with ProseMirror, so `win.message_box` finds them without app-specific code. To see what an app exposes, Windows' free Accessibility Insights tool shows its tree.
+Typing goes into the app's message box, found through Windows' accessibility interface. Claude, Codex and Cursor all build theirs with ProseMirror, so `win.py` finds them without app-specific code. To see what an app exposes, Windows' free Accessibility Insights tool shows its tree.
 
 ### Run it from source
 

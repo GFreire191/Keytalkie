@@ -242,8 +242,8 @@ class Dictations:
         if kind == "new":
             problem = dictation.app.open_new(dictation.to)
         elif kind != "cursor":
-            dictation.known.wait(3)
-            problem = dictation.app.focus(dictation.chat)
+            in_time = dictation.known.wait(3)
+            problem = dictation.app.focus(dictation.chat if in_time else None)
         if problem:
             return problem
         if not self.desktop.type_text(text + dictation.space()):
