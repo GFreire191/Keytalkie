@@ -69,27 +69,29 @@ def run():
         clear(); hold(0xA2, 0x5B, t=.1); time.sleep(1.5); check("quick tap types nothing", text() == "")
         a.recorder.silent = True; hold(0xA2, 0x5B); time.sleep(.6); shot(a.overlay.win, "note.png"); check("silence types nothing", text() == ""); a.recorder.silent = False
         key(0xA2); key(0x5B); time.sleep(.8); key(0x1B); key(0x1B, 1); time.sleep(.2); key(0x5B, 1); key(0xA2, 1); time.sleep(1.5); check("Esc cancels", text() == "")
-        a.settings.update(dictate=[0x77], mode="toggle"); a.apply_settings(); hold(0x77, t=.05); time.sleep(1); hold(0x77, t=.05); check("single key F8, press to start and stop", wait(lambda: text() == want))
+        a.settings.give_keys("dictate", [0x77]); a.settings.change(mode="toggle"); hold(0x77, t=.05); time.sleep(1); hold(0x77, t=.05); check("single key F8, press to start and stop", wait(lambda: text() == want))
         CAP[0] = True; sw = on_main(lambda: (a.open_settings(), a.settings_window)[1]); time.sleep(1)
-        on_main(sw.capture, "dictate"); time.sleep(.2); hold(0xA3, 0x79, t=.2); time.sleep(.4); check("change shortcut in Settings", sorted(a.settings["dictate"]) == [0x79, 0xA3], on_main(lambda: sw.key_labels["dictate"]["text"]))
-        on_main(sw.capture, "claude"); time.sleep(.2); hold(0x44, t=.1); time.sleep(.3); check("plain letter refused", a.settings["claude"] == [0xA4, 0x5B], on_main(lambda: sw.message["text"])); on_main(sw.close)
+        on_main(sw.capture, "dictate"); time.sleep(.2); hold(0xA3, 0x79, t=.2); time.sleep(.4); check("change shortcut in Settings", sorted(a.settings.shortcut("dictate").keys) == [0x79, 0xA3], on_main(lambda: sw.key_labels["dictate"]["text"]))
+        on_main(sw.capture, "claude"); time.sleep(.2); hold(0x44, t=.1); time.sleep(.3); check("plain letter refused", a.settings.shortcut("claude").keys == (0xA4, 0x5B), on_main(lambda: sw.message["text"])); on_main(sw.close)
         a.speech.idle_minutes = 0.05; a.speech.rest(); check("model unloads when idle", wait(lambda: not a.speech.running, 12))
         import psutil; m = psutil.Process().memory_info(); check("app memory when idle", m.rss < 150e6, f"{m.rss/1e6:.0f} MB, private {m.private/1e6:.0f} MB")
         CAP[0] = False; aimed = []; opened = []
         def fake_focus(session=None): aimed.append(session); on_main(front); time.sleep(.2); return None
         def fake_new(target): opened.append(target); on_main(front); time.sleep(.2); return None
         import apps
+        from destinations import Destination
         for ap in apps.APPS.values(): ap.focus, ap.open_new = fake_focus, fake_new
-        T = [{"id": f"s{i}", "kind": "session", "url": f"https://claude.ai/epitaxy/local_test{i}", "title": f"Session {i}", "keys": [0xA3, 0x70+i]} for i in range(4)] + [{"id": "s4", "app": "codex", "kind": "session", "url": "codex://threads/01a169f6-bb4a-7af0-8a14-eec1e03278ab", "title": "Codex chat", "keys": [0xA3, 0x74]}] + [{"id": "n", "kind": "new", "where": "project", "project": "web-shop", "title": "New session in web-shop", "keys": [0xA3, 0x77]}]
-        a.settings.update(dictate=[0xA2, 0x5B], claude=[0xA4, 0x5B], targets=T, mode="hold"); a.apply_settings()
+        T = [(Destination("chat", "claude", f"Session {i}", url=f"https://claude.ai/epitaxy/local_test{i}"), 0x70+i) for i in range(4)] + [(Destination("chat", "codex", "Codex chat", url="codex://threads/01a169f6-bb4a-7af0-8a14-eec1e03278ab"), 0x74), (Destination("new", "claude", "New session in web-shop", where="project", project="web-shop"), 0x77)]
+        a.settings.give_keys("dictate", [0xA2, 0x5B]); a.settings.give_keys("claude", [0xA4, 0x5B]); a.settings.change(mode="hold")
+        for to, k in T: a.settings.add(to, [0xA3, k])
         clear(); threading.Thread(target=hold, args=(0xA4, 0x5B), kwargs={"t": 1.5}).start(); wait(lambda: a.overlay.state == "listen", 60); time.sleep(.9); label = a.overlay.text
         ok = wait(lambda: text() == want); check("Claude shortcut names the session and keeps to it", ok and label.startswith("For: ") and aimed and aimed[0], label)
         for i in (0, 4):
-            clear(); aimed.clear(); hold(0xA3, 0x70+i); ok = wait(lambda: text() == want); check(f"session shortcut {i+1} of 5 goes to its own session" + (" (Codex)" if i == 4 else ""), ok and [x["url"] for x in aimed] == [T[i]["url"]])
-        clear(); aimed.clear(); threading.Thread(target=hold, args=(0xA3, 0x77)).start(); wait(lambda: a.overlay.state == "listen", 60); time.sleep(.3); label = a.overlay.text; ok = wait(lambda: text() == want); check("new-session shortcut", ok and opened == [T[5]] and not aimed, label)
-        a.settings.update(dictate=[0x77], mode="both"); a.apply_settings()
+            clear(); aimed.clear(); hold(0xA3, 0x70+i); ok = wait(lambda: text() == want); check(f"session shortcut {i+1} of 5 goes to its own session" + (" (Codex)" if i == 4 else ""), ok and [x["url"] for x in aimed] == [T[i][0].url])
+        clear(); aimed.clear(); threading.Thread(target=hold, args=(0xA3, 0x77)).start(); wait(lambda: a.overlay.state == "listen", 60); time.sleep(.3); label = a.overlay.text; ok = wait(lambda: text() == want); check("new-session shortcut", ok and opened == [T[5][0]] and not aimed, label)
+        a.settings.give_keys("dictate", [0x77]); a.settings.change(mode="both")
         clear(); hold(0x77, t=.1); time.sleep(1.2); going = a.recording and text() == ""; hold(0x77, t=.1); check("both: click, speak, click", going and wait(lambda: text() == want))
-        clear(); hold(0x77, t=1.2); check("both: hold and release", wait(lambda: text() == want)); a.settings.update(dictate=[0xA2, 0x5B], mode="hold"); a.apply_settings()
+        clear(); hold(0x77, t=1.2); check("both: hold and release", wait(lambda: text() == want)); a.settings.give_keys("dictate", [0xA2, 0x5B]); a.settings.change(mode="hold")
         clear(); aimed.clear(); hold(0xA2, 0x5B); ok = wait(lambda: text() == want); check("cursor shortcut still works", ok and not aimed)
     except Exception as x:
         import traceback; res.append("ERROR " + traceback.format_exc())

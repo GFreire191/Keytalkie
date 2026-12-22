@@ -119,7 +119,8 @@ The code is in [app](app), which both installers copy whole, so a new file there
 | `model.py`, `welcome.py` | Download the speech model the first time, and check it |
 | `languages.py` | The languages it can write |
 | `cleanup.py` | Removes filler words and applies your corrections |
-| `settings.py` | The Settings window |
+| `settings.py`, `destinations.py` | Your options and shortcuts, and where each one sends words |
+| `settings_window.py` | The Settings window |
 
 Want to help? Start with [CONTRIBUTING.md](CONTRIBUTING.md).
 
@@ -133,7 +134,7 @@ Everything Keytalkie knows about a chat app is one class in [apps.py](app/apps.p
    - `sessions` and `projects` list chats and projects, read from the app's files without changing them.
    - `new_choices` and `open_new` start a new chat.
 2. Leave out what the app can't do: the defaults turn those features off for it.
-3. Add a setting for its "chat showing" key to `DEFAULTS` in `app.py`, and tests to `tests/test_apps.py`.
+3. Add tests to `tests/test_apps.py`. Its "chat showing" key appears in Settings by itself.
 
 Typing goes into the app's message box, found through Windows' accessibility interface. Claude, Codex and Cursor all build theirs with ProseMirror, so `win.message_box` finds them without app-specific code. To see what an app exposes, Windows' free Accessibility Insights tool shows its tree.
 
