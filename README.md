@@ -110,7 +110,8 @@ The code is in [app](app), which both installers copy whole, so a new file there
 
 | File | Job |
 |---|---|
-| `app.py` | Connects everything: recording, writing, the indicator and the tray icon |
+| `app.py` | Connects everything, and shows the indicator and the tray icon |
+| `dictation.py` | One dictation, from the key press to the words being typed |
 | `keys.py`, `win.py` | Shortcuts, typing, and finding windows and their chat boxes |
 | `apps.py` | What Keytalkie knows about each chat app: Claude, Codex and Cursor. Add an app here |
 | `audio.py` | Captures the microphone, which is made ready in advance so your first sound isn't lost |

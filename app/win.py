@@ -259,8 +259,14 @@ def chord(*vks):
     return _send([(vk, 0, 0) for vk in vks] + [(vk, 0, KEYUP) for vk in reversed(vks)])
 
 
+def allow_automation():
+    """Each thread that reads other apps' windows has to call this first."""
+    import comtypes
+    comtypes.CoInitializeEx(0)
+
+
 def _automation():
-    """Windows' accessibility interface. The calling thread must have initialised COM."""
+    """Windows' accessibility interface. The calling thread must have called allow_automation."""
     import comtypes.client
     comtypes.client.GetModule("UIAutomationCore.dll")
     from comtypes.gen import UIAutomationClient as U
