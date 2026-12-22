@@ -1,0 +1,49 @@
+name: Something went wrong
+description: Report a problem
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can we make it happen again?
+  - type: dropdown
+    id: where
+    attributes:
+      label: Where were you typing?
+      options:
+        - Claude
+        - Codex
+        - Cursor
+        - Another app
+        - It isn't about typing
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Keytalkie version
+      description: It's in Windows' Settings, under Apps, Installed apps.
+      placeholder: 1.2.0
+    validations:
+      required: true
+  - type: input
+    id: pc
+    attributes:
+      label: Windows version and graphics card
+      placeholder: Windows 11, NVIDIA RTX 3060
+    validations:
+      required: true
+  - type: textarea
+    id: log
+    attributes:
+      label: Log
+      description: >-
+        Paste the last lines of log.txt, from the .keytalkie folder in your user folder.
+        It never holds what you said, but errors can include your Windows user name, so read it first.
+      render: text
