@@ -8,6 +8,7 @@ stdin : one JSON line {"bytes": n, "languages": ["en", "pt"]}, then n bytes of
 stdout: a first {"ready": true} line, then one line per request, such as
         {"parts": [["Hello.", "en"]]}
 """
+import faulthandler
 import json
 import os
 import re
@@ -155,6 +156,7 @@ def main():
         from onnx_asr.preprocessors import preprocessor  # noqa: F401
         print("speech helper ok", onnxruntime.__version__, onnxruntime.get_available_providers())
         return
+    faulthandler.enable()  # says where it was if it crashes; the app logs that if it was still loading
     out = sys.stdout
     sys.stdout = sys.stderr  # keep library prints out of the protocol
     import numpy as np

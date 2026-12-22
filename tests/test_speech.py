@@ -9,7 +9,7 @@ from pathlib import Path
 import numpy as np
 
 import source  # noqa: F401  (finds the app's code)
-from speech import SpeechHelper
+from speech import LOADING, SpeechHelper, writing_limit
 
 SOUND = np.zeros(32000, np.float32)
 
@@ -22,11 +22,12 @@ def wait(check, seconds=5):
 
 
 class Speech(unittest.TestCase):
-    def make(self, *plan, idle_minutes=5):
+    def make(self, *plan, idle_minutes=5, loading=10, writing=10):
         self.starts = Path(tempfile.mkdtemp())
         self.slow = []
         helper = SpeechHelper(idle_minutes, lambda: self.slow.append(1),
-                              [sys.executable, str(Path(__file__).with_name("fake_worker.py")), str(self.starts), *plan])
+                              [sys.executable, str(Path(__file__).with_name("fake_worker.py")), str(self.starts), *plan],
+                              loading, lambda seconds, graphics_card: writing)
         self.addCleanup(helper.close)
         return helper
 
@@ -65,10 +66,36 @@ class Speech(unittest.TestCase):
         self.assertEqual(result, [[["2s", "en"]]])
 
     def test_a_crash_gets_one_more_try(self):
-        for problem in ("crash", "error", "no-model"):
+        for problem in ("crash", "error", "no-model", "crash-load"):
             helper = self.make(problem)
             self.assertEqual(helper.transcribe(SOUND, ["en"]), [["2s", "en"]], problem)
             self.assertEqual(self.started(), 2)
+
+    def test_a_hang_is_given_up_and_tried_again(self):
+        for problem, limits in (("hang", {"writing": 0.5}), ("hang-load", {"loading": 1})):
+            helper = self.make(problem, **limits)
+            began = time.monotonic()
+            self.assertEqual(helper.transcribe(SOUND, ["en"]), [["2s", "en"]], problem)
+            self.assertLess(time.monotonic() - began, 5)
+            self.assertEqual(self.started(), 2)
+
+    def test_two_hangs_are_reported(self):
+        helper = self.make("hang", "hang", writing=0.3)
+        with self.assertRaisesRegex(RuntimeError, "still writing after 1 s"):  # the second gets twice as long
+            helper.transcribe(SOUND, ["en"])
+        self.assertFalse(helper.running)
+
+    def test_says_why_only_from_before_there_was_sound(self):
+        with self.assertRaisesRegex(RuntimeError, r"closed while loading \(exit code 0x1\), saying: out of memory"):
+            self.make("crash-load", "crash-load").transcribe(SOUND, ["en"])
+        with self.assertRaises(RuntimeError) as failed:
+            self.make("crash", "crash").transcribe(SOUND, ["en"])
+        self.assertEqual(str(failed.exception), "the speech helper closed while writing (exit code 0x1)")
+
+    def test_the_real_limits_are_generous(self):
+        self.assertGreaterEqual(LOADING, 45)
+        self.assertGreater(writing_limit(600, graphics_card=True), 600)
+        self.assertGreater(writing_limit(10, graphics_card=False), 200)  # the processor is slow, not stuck
 
     def test_two_crashes_are_reported(self):
         helper = self.make("crash", "crash")
