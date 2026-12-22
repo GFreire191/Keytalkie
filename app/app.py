@@ -200,7 +200,13 @@ class App:
         self.speech.idle_minutes = s.idle_minutes
         self.recorder.mic = s.mic
         if self.hook.native_id:
-            self.hook.watch_mouse(bool(keys.MOUSE & {k for combo in bindings.values() for k in combo}))
+            self.hook.watch_mouse(self.matcher.capturing is not None or
+                                  bool(keys.MOUSE & {k for combo in bindings.values() for k in combo}))
+
+    def listen_for_keys(self, on):
+        """For choosing a shortcut's keys in Settings."""
+        self.matcher.begin_capture() if on else self.matcher.end_capture()
+        self.apply_settings()  # as the mouse has to be watched too
 
     def _on_key_event(self, kind, value):
         """Called inside the key hook, so it must return at once."""

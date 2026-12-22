@@ -68,6 +68,7 @@ class Matcher:
         self.mode = mode
 
     def begin_capture(self):
+        """Emit "captured" with every combination pressed, until end_capture()."""
         self.capturing = set()
 
     def end_capture(self):
@@ -131,7 +132,7 @@ class Matcher:
         self.hidden.discard(vk)
         if self.capturing is not None:
             if not self.pressed and self.capturing:
-                combo, self.capturing = frozenset(self.capturing), None
+                combo, self.capturing = frozenset(self.capturing), set()  # and wait for more
                 self.emit("captured", combo)
             return hide
         if self.active and not self.latched and vk in self.bindings.get(self.active, ()):

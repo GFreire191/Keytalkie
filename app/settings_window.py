@@ -12,24 +12,21 @@ import apps
 import audio
 import keys
 import languages
+from choosing import KeyChooser, short
 from destinations import Destination
+from settings import Shortcut
 
 HERE = Path(__file__).resolve().parent
 RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
 APP = "Keytalkie"
 BOLD = ("Segoe UI Semibold", 9)
 GREY = "#666"
-FIXED = (("dictate", "Type where my cursor is"),
-         *((a.key, f"Type into the {a.name} {a.noun} showing") for a in apps.APPS.values()))
 log = logging.getLogger("keytalkie")
-
-
-def short(text, limit):
-    return text if len(text) <= limit else text[:limit - 1].rstrip() + "…"
 
 
 GONE = "Archived or deleted"
 SAVED = "Your shortcuts"  # where saved ones wait while the chat lists load
+NEW = "new"  # stands for the id of a shortcut that isn't saved until it has keys
 SHOW = 5  # chats listed per project before "Show more"
 
 
@@ -128,7 +125,7 @@ class SettingsWindow:
     def __init__(self, app):
         self.app = app
         self.settings = app.settings
-        self.capturing = None
+        self.chooser = KeyChooser(app.settings, app.listen_for_keys)
         self.sessions, self.projects, self.loaded = [], {}, False
         self.open, self.more = {"claude"}, set()  # apps unfolded, and projects showing all their chats
         self.key_labels, self.buttons = {}, {}
@@ -136,6 +133,7 @@ class SettingsWindow:
         w.title(APP)
         w.resizable(False, False)
         w.protocol("WM_DELETE_WINDOW", self.close)
+        w.bind("<FocusOut>", self._left)
         self.tabs = ttk.Notebook(w, padding=8)
         self.tabs.grid()
         self._shortcuts(self._tab("Shortcuts"))
@@ -203,10 +201,18 @@ class SettingsWindow:
             self.canvas.yview_scroll(-1 if event.delta > 0 else 1, "units")
 
     def _key_cells(self, parent, row, name, column=1):
-        self.key_labels[name] = ttk.Label(parent, text=keys.describe(self.combo(name)), font=BOLD)
+        self.key_labels[name] = ttk.Label(parent, font=BOLD)
         self.key_labels[name].grid(row=row, column=column, sticky="w", padx=8)
-        self.buttons[name] = ttk.Button(parent, text="Change", width=8, command=lambda: self.capture(name))
+        self.buttons[name] = ttk.Button(parent, width=8)
         self.buttons[name].grid(row=row, column=column + 1, sticky="e")
+        self._set_key_cells(name)
+
+    def _set_key_cells(self, name):
+        waiting = name == self._waiting()
+        self.key_labels[name].config(
+            text="Press the keys you want…" if waiting else keys.describe(self.settings.shortcut(name).keys))
+        self.buttons[name].config(text="Cancel" if waiting else "Change",
+                                  command=self.stop_capture if waiting else lambda: self.capture(name))
 
     def toggle(self, app_key):
         self.open ^= {app_key}
@@ -218,7 +224,9 @@ class SettingsWindow:
         for child in self.list.winfo_children():
             child.destroy()
         query = self.query.get().strip()
-        shortcuts = self.settings.shortcuts
+        shortcuts = list(self.settings.shortcuts)
+        if self._waiting() == NEW:
+            shortcuts.append(Shortcut(NEW, (), self.chooser.choosing))
         for n, app in enumerate(apps.APPS.values()):
             groups = organise(app, shortcuts, [s for s in self.sessions if s["app"] == app.key],
                               self.projects.get(app.key, []), query, gone=GONE if self.loaded else SAVED)
@@ -287,10 +295,11 @@ class SettingsWindow:
         ttk.Label(body, text=r["note"], foreground=GREY, font=("Segoe UI", 8)).grid(row=row, column=1, sticky="e", padx=6)
         if shortcut:
             self._key_cells(body, row, shortcut.id, column=2)
-            ttk.Button(body, text="Remove", width=8, command=lambda i=shortcut.id: self.remove(i)).grid(
-                row=row, column=4, padx=(4, 0))
+            if shortcut.id != NEW:
+                ttk.Button(body, text="Remove", width=8, command=lambda i=shortcut.id: self.remove(i)).grid(
+                    row=row, column=4, padx=(4, 0))
         elif r["make"]:
-            ttk.Button(body, text="Give it a key", command=lambda m=r["make"]: self.give(m)).grid(
+            ttk.Button(body, text="Give it a key", command=lambda m=r["make"]: self.capture(m)).grid(
                 row=row, column=2, columnspan=3, sticky="e")
 
     def _load_sessions(self):
@@ -314,15 +323,7 @@ class SettingsWindow:
             return
         self.sessions, self.projects, self.loaded = found, projects, True
         self.settings.rename({s["url"]: s["title"] for s in found})
-        if not self.capturing:
-            self.show_targets()
-
-    def give(self, make):
-        """Make a shortcut for a chat or project, and go straight to choosing its keys."""
-        self.stop_capture()
-        new = self.settings.add(make)
         self.show_targets()
-        self.capture(new.id)
 
     def remove(self, id_):
         self.stop_capture()
@@ -352,57 +353,60 @@ class SettingsWindow:
             chat = Destination("chat", app.key, session["title"], url=session["url"])
             have = self.settings.going_to(chat)
             self.open.add(app.key)
+            self.query.set("")  # or the row could be hidden
             if have and have.keys:
                 self.message.config(text=f"“{short(session['title'], 50)}” already has {keys.describe(have.keys)}.")
                 self.show_targets()
             else:
-                self.give(chat)
+                self.capture(chat)
         threading.Thread(target=look, daemon=True).start()
 
     # --- choosing keys ------------------------------------------------------
-    def combo(self, name):
-        return self.settings.shortcut(name).keys
-
-    def title_of(self, shortcut):
-        return dict(FIXED).get(shortcut.id) or shortcut.destination.title
-
-    def capture(self, name):
-        if self.capturing == name:
-            return self.stop_capture()
-        self.stop_capture()
-        self.capturing = name
+    def capture(self, what):
+        """Wait for the keys of a shortcut, given its id, or of a new one, given its Destination."""
+        self.chooser.begin(what)
         self.message.config(text="")
-        self.key_labels[name].config(text="Press the keys you want…")
-        self.buttons[name].config(text="Cancel")
-        self.app.hook.watch_mouse(True)
-        self.app.matcher.begin_capture()
+        self.show_keys()
+        self._reveal(self.key_labels[self._waiting()])
+        self._left()
 
     def stop_capture(self):
-        name, self.capturing = self.capturing, None
-        self.app.matcher.end_capture()
-        self.app.apply_settings()
-        shortcut = self.settings.shortcut(name)
-        if shortcut and not shortcut.keys and name not in dict(FIXED):
-            # Given a key and then cancelled: it goes back to offering "Give it a key".
-            self.settings.remove(name)
-            self.show_targets()
-        elif shortcut and self.key_labels[name].winfo_exists():
-            self.key_labels[name].config(text=keys.describe(self.combo(name)))
-            self.buttons[name].config(text="Change")
+        if self.chooser.choosing is not None:
+            self.chooser.cancel()
+            self.message.config(text="")
+            self.show_keys()
 
     def captured(self, combo):
-        name = self.capturing
-        if not name:
+        problem = self.chooser.captured(combo)
+        self.message.config(text=problem or "")
+        if not problem:
+            self.show_keys()
+
+    def _waiting(self):
+        """The name in key_labels of the shortcut waiting for its keys, or None."""
+        return NEW if isinstance(self.chooser.choosing, Destination) else self.chooser.choosing
+
+    def show_keys(self):
+        self._set_key_cells("dictate")
+        self.show_targets()
+
+    def _left(self, _event=None):
+        """Keys are hidden from other apps while choosing, so stop if you go to another one."""
+        if self.chooser.choosing is not None:
+            self.window.after(50, lambda: self._in_front() or self.stop_capture())
+
+    def _in_front(self):
+        return str(self.window.tk.call("focus")).startswith(str(self.window))
+
+    def _reveal(self, label):
+        """Scroll the list so that this can be seen."""
+        if not str(label).startswith(str(self.list)):
             return
-        problem = keys.problem_with(combo)
-        taken = next((s for s in self.settings.shortcuts if s.id != name and set(s.keys) == set(combo)), None)
-        if not problem and taken:
-            problem = f"“{short(self.title_of(taken), 50)}” already uses {keys.describe(combo)}."
-        if problem:
-            self.message.config(text=problem)
-        else:
-            self.settings.give_keys(name, sorted(combo))
-        self.stop_capture()
+        self.window.update_idletasks()
+        top, height = label.winfo_rooty() - self.list.winfo_rooty(), self.list.winfo_height()
+        first, last = (part * height for part in self.canvas.yview())
+        if top < first or top + label.winfo_height() > last:
+            self.canvas.yview_moveto(max(0, top - self.canvas.winfo_height() / 2) / height)
 
     # --- Speech tab ---------------------------------------------------------
     def _speech(self, f):

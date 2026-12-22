@@ -121,7 +121,7 @@ The code is in [app](app), which both installers copy whole, so a new file there
 | `languages.py` | The languages it can write |
 | `cleanup.py` | Removes filler words and applies your corrections |
 | `settings.py`, `destinations.py` | Your options and shortcuts, and where each one sends words |
-| `settings_window.py` | The Settings window |
+| `settings_window.py`, `choosing.py` | The Settings window, and choosing a shortcut's keys |
 
 Want to help? Start with [CONTRIBUTING.md](CONTRIBUTING.md).
 
