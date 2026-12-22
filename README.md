@@ -115,7 +115,7 @@ The code is in [app](app), which both installers copy whole, so a new file there
 | `apps.py` | What Keytalkie knows about each chat app: Claude, Codex and Cursor. Add an app here |
 | `audio.py` | Captures the microphone, which is made ready in advance so your first sound isn't lost |
 | `early.py` | Starts writing while you pause, so the text is nearly ready when you stop |
-| `worker.py` | Runs Whisper in a separate process that closes when idle |
+| `speech.py`, `worker.py` | Runs Whisper in a separate process that closes when idle |
 | `model.py`, `welcome.py` | Download the speech model the first time, and check it |
 | `languages.py` | The languages it can write |
 | `cleanup.py` | Removes filler words and applies your corrections |

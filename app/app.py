@@ -4,7 +4,6 @@ import json
 import logging
 import os
 import queue
-import subprocess
 import sys
 import threading
 import time
@@ -29,6 +28,7 @@ import keys
 import languages
 import apps
 import model
+import speech
 import welcome
 import win
 from settings import SettingsWindow
@@ -87,82 +87,6 @@ def save_settings(settings):
     temp = SETTINGS.with_suffix(".tmp")
     temp.write_text(json.dumps(settings, indent=2, ensure_ascii=False), encoding="utf-8")
     temp.replace(SETTINGS)
-
-
-class Transcriber:
-    """Runs worker.py on demand and closes it after a quiet spell to free its memory."""
-
-    def __init__(self, idle_minutes, on_slow=lambda: None):
-        self.on_slow = on_slow  # called when there is no suitable graphics card
-        self.idle_minutes = idle_minutes
-        self.lock = threading.RLock()
-        self.proc = None
-        self.timer = None
-
-    def start(self):
-        with self.lock:
-            if self.timer:
-                self.timer.cancel()
-                self.timer = None
-            if self.proc and self.proc.poll() is None:
-                return
-            python = Path(sys.executable).with_name("python.exe")
-            self.proc = subprocess.Popen(
-                [str(python), str(HERE / "worker.py")], stdin=subprocess.PIPE,
-                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                creationflags=subprocess.CREATE_NO_WINDOW)
-            self.ready = False
-
-    def transcribe(self, samples, spoken):
-        """[[text, language], ...] for each stretch of the audio."""
-        with self.lock:
-            self.start()
-            try:
-                if not self.ready:
-                    hello = self._read()
-                    if not hello.get("ready"):
-                        raise RuntimeError(hello.get("error", "model did not load"))
-                    self.ready = True
-                    if not hello.get("graphics_card", True):
-                        self.on_slow()
-                raw = samples.tobytes()
-                request = {"bytes": len(raw), "languages": spoken}
-                self.proc.stdin.write(json.dumps(request).encode() + b"\n" + raw)
-                self.proc.stdin.flush()
-                reply = self._read()
-                if "error" in reply:
-                    raise RuntimeError(reply["error"])
-                return reply["parts"]
-            except Exception:
-                self.stop()
-                raise
-            finally:
-                self.rest()
-
-    def _read(self):
-        line = self.proc.stdout.readline()
-        if not line:
-            raise RuntimeError("the speech helper closed unexpectedly")
-        return json.loads(line)
-
-    def rest(self):
-        """Start counting down to unloading the model."""
-        with self.lock:
-            if self.timer:
-                self.timer.cancel()
-            self.timer = threading.Timer(self.idle_minutes * 60, self.stop)
-            self.timer.daemon = True
-            self.timer.start()
-
-    def stop(self):
-        with self.lock:
-            proc, self.proc = self.proc, None
-            if proc:
-                try:
-                    proc.stdin.close()  # the helper exits when its input closes
-                    proc.wait(5)
-                except (OSError, subprocess.TimeoutExpired):
-                    proc.kill()
 
 
 class Overlay:
@@ -266,7 +190,7 @@ class App:
         self.events = queue.SimpleQueue()
         self.jobs = queue.SimpleQueue()
         self.recorder = audio.Recorder()
-        self.transcriber = Transcriber(self.settings["idle_minutes"], lambda: self.note(
+        self.speech = speech.SpeechHelper(self.settings["idle_minutes"], lambda: self.note(
             "No suitable graphics card, so writing will be slow."))
         self.overlay = Overlay(self.root, lambda: self.recorder.level)
         self.last_text = ""
@@ -312,7 +236,7 @@ class App:
     def apply_settings(self):
         s = self.settings
         self.matcher.configure(self.bindings(), s["mode"])
-        self.transcriber.idle_minutes = s["idle_minutes"]
+        self.speech.idle_minutes = s["idle_minutes"]
         if not self.recording:
             self.recorder.mic = s["mic"]
         if self.hook.native_id:
@@ -353,7 +277,7 @@ class App:
                         continue
                     self.recorder.start(self.settings["mic"])  # first, so no speech is missed
                     self.recording = True
-                    self.transcriber.start()
+                    self.speech.prepare()
                     self.head_start = early.HeadStart(self.recorder, self._transcribe, self._space)
                     self.recorder.started.wait(1.5)
                     self._aim(target)
@@ -362,12 +286,12 @@ class App:
                     self._aim(target)
                 elif kind == "cancel" and self.recording:
                     self._finish()
-                    self.transcriber.rest()
+                    self.speech.rest()
                     self.on_ui(self.overlay.show, None, "")
                 elif kind == "stop" and self.recording:
                     if when - began < 0.3:
                         self._finish()
-                        self.transcriber.rest()
+                        self.speech.rest()
                         self.note("Hold the keys while you speak." if self.settings["mode"] == "hold"
                                   else "That was too quick. Try again.")
                         continue
@@ -375,7 +299,7 @@ class App:
                     head_start, blocks = self.head_start, self._finish()
                     seconds = sum(map(len, blocks)) / audio.CAPTURE_RATE
                     if not audio.has_speech(audio.cut(blocks)):
-                        self.transcriber.rest()
+                        self.speech.rest()
                         self.note("No sound from the microphone. Check it in Settings.")
                         continue
                     self.busy += 1
@@ -390,7 +314,7 @@ class App:
 
     def _transcribe(self, samples):
         """Tidied text. Each stretch is tidied by the rules of its own language."""
-        parts = self.transcriber.transcribe(samples, self.settings["languages"])
+        parts = self.speech.transcribe(samples, self.settings["languages"])
         self.last_language = parts[-1][1]
         tidy = [cleanup.clean(text, language, self.settings["remove_fillers"]) for text, language in parts]
         return self._space().join(t for t in tidy if t)
@@ -519,7 +443,7 @@ class App:
         self.tray.stop()
         self.hook.stop()
         self.recorder.stop()
-        threading.Thread(target=self.transcriber.stop, daemon=True).start()
+        threading.Thread(target=self.speech.close, daemon=True).start()
         self.root.after(300, self.root.destroy)
 
     def open_settings(self):
