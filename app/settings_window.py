@@ -364,31 +364,42 @@ class SettingsWindow:
     # --- choosing keys ------------------------------------------------------
     def capture(self, what):
         """Wait for the keys of a shortcut, given its id, or of a new one, given its Destination."""
+        before = self._waiting()
         self.chooser.begin(what)
         self.message.config(text="")
-        self.show_keys()
+        self.show_keys(before, self._waiting())
         self._reveal(self.key_labels[self._waiting()])
         self._left()
 
     def stop_capture(self):
-        if self.chooser.choosing is not None:
+        name = self._waiting()
+        if name:
             self.chooser.cancel()
             self.message.config(text="")
-            self.show_keys()
+            self.show_keys(name)
 
     def captured(self, combo):
+        name = self._waiting()
+        if not name:  # pressed just before it was cancelled
+            return
         problem = self.chooser.captured(combo)
         self.message.config(text=problem or "")
         if not problem:
-            self.show_keys()
+            self.show_keys(name)
 
     def _waiting(self):
         """The name in key_labels of the shortcut waiting for its keys, or None."""
         return NEW if isinstance(self.chooser.choosing, Destination) else self.chooser.choosing
 
-    def show_keys(self):
-        self._set_key_cells("dictate")
-        self.show_targets()
+    def show_keys(self, *names):
+        """Bring these up to date. The list is only rebuilt when a row comes or goes, as that is slow."""
+        names = [n for n in names if n]
+        if all(n != NEW and n in self.key_labels and self.key_labels[n].winfo_exists() for n in names):
+            for name in names:
+                self._set_key_cells(name)
+        else:
+            self._set_key_cells("dictate")
+            self.show_targets()
 
     def _left(self, _event=None):
         """Keys are hidden from other apps while choosing, so stop if you go to another one."""

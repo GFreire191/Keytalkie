@@ -5,7 +5,8 @@ sys.path.insert(0, str(Path(__file__).parent.parent/"app"))
 import app as A, win, audio, logging
 import numpy as np
 logging.basicConfig(level=logging.INFO)
-tmp = Path(tempfile.mkdtemp()); A.SETTINGS = tmp/"settings.json"; shots = Path(sys.argv[1])
+tmp = Path(tempfile.mkdtemp()); A.SETTINGS = tmp/"settings.json"; A.SETTINGS.write_text("{}")  # not a first run, which would open Settings
+shots = Path(sys.argv[1])
 w = wave.open(str(Path(__file__).parent/"audio/en.wav")); CLIP = np.frombuffer(w.readframes(w.getnframes()), np.int16).astype(np.float32)/32768
 class Fake(audio.Recorder):  # "speaks" the clip the moment recording starts, then goes quiet
     silent = False
@@ -32,7 +33,7 @@ CAP = [False]
 try: ctypes.windll.shcore.SetProcessDpiAwareness(2)
 except Exception: pass
 a = A.App(show_settings=False); res = []
-box = tk.Toplevel(a.root); box.title("Keytalkie test"); box.geometry("700x160+200+200"); T = tk.Text(box, font=("Segoe UI", 11), wrap="word"); T.pack()
+box = tk.Toplevel(a.root); box.title("Keytalkie test"); box.geometry("700x160+200+200"); T = tk.Text(box, font=("Segoe UI", 11), wrap="word"); T.pack(); box.update()  # its handle changes when it first appears
 real_type = win.type_text
 def guarded(text):
     if win.user32.GetForegroundWindow() != H[0]: res.append("SKIPPED typing: test window not in front"); return True
